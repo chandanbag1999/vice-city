@@ -4,7 +4,7 @@
 > **Status:** Active & Authoritative  
 > **Repository Location:** Project Root (`/brain.md`)  
 > **Operating Protocol:** See [AGENTS.md](AGENTS.md)  
-> **Last Verification Date:** 2026-12-03 (Phase 5 Drivable Vehicle Simulation desktop 762x428 & 1280x720, WebGPU/WebGL 2, simulated touch, and 600s sustained soak verified; physical mobile testing `[UNVERIFIED]`)  
+> **Last Verification Date:** 2026-12-04 (Phase 6 Ambient Traffic & Pedestrian AI desktop `762x428` & `1280x720`, WebGPU/WebGL 2, multi-config benchmarks, and post-fix 600s sustained soak verified; physical mobile testing `[UNVERIFIED]`)  
 
 ---
 
@@ -62,7 +62,7 @@ The following technical selections are established project decisions (see [docs/
 - **RAM / VRAM Ceiling Hypothesis:** Proposed active browser tab memory target of **sub-1.0 GB `[PROPOSED]`** to prevent tab discards under Windows memory pressure (actual threshold is browser/OS-dependent, not guaranteed).
 - **Draw Call Hypothesis:** Integrated Intel GPU fill-rate and draw-call bottleneck requires aggressive mesh merging, thin instancing, frustum culling, and LOD. Proposed planning target: **< 150 draw calls per frame `[PROPOSED]`** in the viewport.
 - **Spatial Chunk Hypothesis:** World grid chunk size of **64m × 64m `[PROPOSED]`** is an initial spatial hypothesis subject to chunk streaming benchmarks.
-- **Traffic & Crowd Simulation Hypothesis:** Max 12 active vehicles and 20 pedestrians `[PROPOSED]` are initial scaling hypotheses to be validated through CPU profiling.
+- **Traffic & Crowd Simulation Hypothesis:** Measured Phase 6 baseline: 5 active vehicles / 10 active pedestrians default (stress benchmark verified at 10 active vehicles / 20 active pedestrians inside a 12-vehicle / 24-pedestrian pre-allocated pool) `[VERIFIED - DESKTOP]`.
 - **Thermal Throttling:** Prolonged 100% CPU/GPU loads cause aggressive CPU clock throttling on slim chassis. Code must maintain low idle overhead.
 
 ---
@@ -116,27 +116,28 @@ All technical documents are stored in `/docs` and maintained under strict versio
 
 | Component | Status | Codebase Verification Details |
 |---|---|---|
-| Project Git Repository | `[VERIFIED]` | Local branch `feature/task-006-drivable-vehicle` branched from verified `feature/task-005-havok-physics` (`ca0828a`); connected to remote `origin` (https://github.com/chandanbag1999/vice-city.git). |
+| Project Git Repository | `[VERIFIED]` | Local branch `feature/task-007-traffic-pedestrian-ai` branched from verified `feature/task-006-drivable-vehicle` (`f5b426c`); connected to remote `origin` (https://github.com/chandanbag1999/vice-city.git). |
 | Project Memory System | `[VERIFIED]` | Complete documentation suite established in root and `docs/` with portable relative Markdown links. |
 | Build Toolchain (`package.json`, Vite, TS) | `[VERIFIED]` | `package.json`, `pnpm-lock.yaml`, strict `tsconfig.json`, and `vite.config.ts` pinned (`@babylonjs/core` 9.35.0, `@babylonjs/havok` 1.3.14, `typescript` 7.0.2, `vite` 8.3.7). |
 | Engine Bootstrapper | `[VERIFIED]` | `src/core/EngineFactory.ts` with asynchronous WebGPU probing, WebGPUEngine init, explicit partial-failure disposal, and WebGL 2 fallback. |
 | Scene & Canvas Mount | `[VERIFIED]` | `index.html`, `styles/main.css`, `src/scene/createCityScene.ts`, and `src/main.ts` running at 60 FPS in headless Chrome with context loss/restore handlers and Havok init error handling. |
-| Telemetry Overlay | `[VERIFIED]` | `src/ui/Telemetry.ts` displaying live backend, status, Control Mode (`ON_FOOT`/`DRIVING`), instant/60-avg FPS, avg/max frame time, active meshes, S/D/A physics bodies, Havok & combined sim step ms, JS heap (Chromium), vehicle speed/wheels, player metrics, resolution, and DPR. |
+| Telemetry Overlay | `[VERIFIED]` | `src/ui/Telemetry.ts` displaying live backend, status, Control Mode (`ON_FOOT`/`DRIVING`), instant/60-avg FPS, avg/max frame time, active meshes, S/D/A physics bodies, Havok & combined sim step ms, active Traffic/Pedestrians & combined AI ms, JS heap (Chromium), vehicle speed/wheels, player metrics, resolution, and DPR (with duplicate FPS row removed). |
 | Modular City Block Environment | `[VERIFIED]` | `src/environment/` subsystem registering 52 static box colliders via `StaticColliderFactory` (22 road/curb/ramp/building + 30 major roadside props: 13 lamps, 11 trees, 6 planters), keeping decorative trims, markings, benches, bins, and signs non-collidable. |
-| Player Locomotion & Character Controller | `[VERIFIED]` | `src/player/PlayerController.ts` + `src/physics/CharacterStep.ts` using Havok `PhysicsCharacterController` capsule (`height: 1.80m`, `radius: 0.25m`), cleanly disposed when driving (`animatedCount -> 0`) and recreated on validated exit (`animatedCount -> 1`). |
+| Player Locomotion & Character Controller | `[VERIFIED]` | `src/player/PlayerController.ts` + `src/physics/CharacterStep.ts` using Havok `PhysicsCharacterController` capsule (`height: 1.80m`, `radius: 0.25m`), cleanly disposed when driving (`animatedCount -> 36`) and recreated on validated exit (`animatedCount -> 37`). |
 | Cameras (`ThirdPersonCamera`, `VehicleCamera`) | `[VERIFIED]` | `src/camera/ThirdPersonCamera.ts` + `src/camera/VehicleCamera.ts` sharing `CameraProbe` (`0.25m` sphere `shapeCast` against `CollisionLayers.world` post-damping), with smooth mode handoff and speed-responsive follow distance & FOV. |
 | Unified Input & Mode-Aware Touch Controls | `[VERIFIED]` | `src/input/` + `src/ui/VirtualJoystick.ts` supporting Keyboard/Mouse, Gamepad, and mode-aware multi-touch overlays (`ON_FOOT` thumbstick/buttons + contextual `DRIVE`; `DRIVING` `LEFT`/`RIGHT`/`GAS`/`BRAKE`/`HBK`/`EXIT`) without diagonal nerf on driving inputs. |
-| Havok Physics V2 Subsystem | `[VERIFIED]` | `src/physics/` running at 60 Hz (`1/60s`, max 4 substeps) across 52 static, 10 dynamic (9 props + 1 vehicle), and 1/0 animated bodies, plus `F4` debug viewer for colliders, capsule, suspension rays, wheel contacts, and COM marker. |
-| Vehicle Simulation & Interaction | `[VERIFIED]` | `src/vehicles/` + `src/gameplay/PlayerVehicleInteraction.ts` + `src/ui/VehicleHUD.ts`: 1,200 kg compound-box chassis, `-14 m/s²` calibrated 4-wheel raycast suspension, speed-tapered steering, traction-circle grip, `4`-offset capsule-cleared exit sweep, and driving HUD. |
-| Traffic & NPC Simulation | `[PROPOSED]` | Architectural design documented; no code written yet. |
+| Havok Physics V2 Subsystem | `[VERIFIED]` | `src/physics/` running at 60 Hz (`1/60s`, max 4 substeps) across 52 static, 10 dynamic (9 props + 1 vehicle), and 37/36 animated bodies (`1` player + `12` pooled traffic + `24` pooled peds), plus `F4` debug viewer for colliders, capsule, suspension rays, wheel contacts, and COM marker. |
+| Vehicle Simulation & Interaction | `[VERIFIED]` | `src/vehicles/` + `src/gameplay/PlayerVehicleInteraction.ts` + `src/ui/VehicleHUD.ts`: 1,200 kg compound-box chassis, `-14 m/s²` calibrated 4-wheel raycast suspension, speed-tapered steering, traction-circle grip, `4`-offset capsule-cleared exit sweep, `0.0 km/h` horizontal idle deadband, and synchronized speedometer HUD. |
+| Traffic & NPC Simulation | `[VERIFIED]` | `src/navigation/`, `src/traffic/`, `src/pedestrians/`, `src/simulation/AmbientSimulation.ts`, and `src/ui/AmbientDebug.ts` (`F6` overlay): `38`-node right-hand road graph, `24`-node connected sidewalk/crosswalk graph, T-intersection & crosswalk right-of-way coordinator, `12`-slot pooled kinematic traffic (`5` default / `10` bench), and `24`-slot pooled walking pedestrians (`10` default / `20` bench) at `0.20–0.30 ms` AI step. |
 | Mobile Physical Compatibility | `[UNVERIFIED]` | Browser touch viewport meta configured; simulated in CDP test; physical mobile device benchmark pending. |
 
 ---
 
 ## 8. Development State
 
-- **Current Development Phase:** **Phase 5: Drivable Vehicle Simulation `[VERIFIED - DESKTOP]`**
-- **Last Completed Task:** `TASK 006: Drivable Vehicle Simulation (Phase 5) [VERIFIED - DESKTOP]` (2026-12-03): implemented the single-body 4-wheel raycast suspension vehicle (`src/vehicles/`), original procedural retro coupe visuals, 30 static colliders for major roadside props (lamps, trees, planters -> 52 static bodies total), edge-triggered enter/exit interaction (`src/gameplay/PlayerVehicleInteraction.ts`) with full character capsule teardown & 4-offset exit-clearance sweeps, dedicated speed-adaptive `VehicleCamera`, `VehicleHUD` speedometer/gear/prompts, mode-aware `VirtualJoystick` driving controls, `F4` suspension/contact/COM debug overlays, `KeyR` reset, `test:vehicle` (75 assertions x 2 backends), and 60s + 600s (`1280x720`) sustained driving soak tests.
+- **Current Development Phase:** **Phase 6: Ambient Traffic & Pedestrian AI `[VERIFIED - DESKTOP]`**
+- **Last Completed Task:** `TASK 007: Ambient Traffic & Pedestrian AI (Phase 6) [VERIFIED - DESKTOP]` (2026-12-04): implemented right-hand `38`-node road & `24`-node sidewalk/crosswalk graphs (`src/navigation/`), `IntersectionController` T-junction & zebra crosswalk yield handshake, `12`-slot pooled kinematic traffic (`src/traffic/` with `ANIMATED` colliders, staggered Havok obstacle raycasts, and 12s non-player stall recovery), `24`-slot pooled articulated pedestrians (`src/pedestrians/`), `F6` navigation debug overlay (`src/ui/AmbientDebug.ts`), Telemetry cleanup (removed duplicate FPS row & fixed parked `0.0 km/h` horizontal velocity deadband), `test:traffic` (`14/14` x 2), `test:pedestrians` (`10/10` x 2 + 12-config benchmark matrix at `60.0–60.4 FPS`), and 60s + 600s (`1280x720`, `60 FPS`, `159` recycles) sustained soak runs.  
+- **Previous Implementation Task (Phase 5):** `TASK 006: Drivable Vehicle Simulation (Phase 5) [VERIFIED - DESKTOP]` (2026-12-03): implemented the single-body 4-wheel raycast suspension vehicle (`src/vehicles/`), original procedural retro coupe visuals, 30 static colliders for major roadside props (lamps, trees, planters -> 52 static bodies total), edge-triggered enter/exit interaction (`src/gameplay/PlayerVehicleInteraction.ts`) with full character capsule teardown & 4-offset exit-clearance sweeps, dedicated speed-adaptive `VehicleCamera`, `VehicleHUD` speedometer/gear/prompts, mode-aware `VirtualJoystick` driving controls, `F4` suspension/contact/COM debug overlays, `KeyR` reset, `test:vehicle` (75 assertions x 2 backends), and 60s + 600s (`1280x720`) sustained driving soak tests.
 - **Previous Implementation Task (Phase 4):** `TASK 005: Havok Physics V2 & Interactive Objects (Phase 4) [VERIFIED - DESKTOP]` (2026-12-03): integrated `@babylonjs/havok` `1.3.14` (`HavokPhysics-BqNY-4N9.wasm`), fixed 60 Hz `PhysicsManager` stepping, `CollisionLayers`, `StaticColliderFactory`, `PhysicsCharacterController` + `CharacterStep` curb/ramp locomotion, `CameraProbe` post-damping camera hardening, `DynamicPropFactory` interactive area + 50-box stress mode, `PhysicsDebug` (`F4`, off by default), and extended `Telemetry` + CDP/physics/600s sustained regression suites.
 - **Previous Implementation Task:** `TASK 004: Player Movement, Camera & Input Abstraction (Phase 3) [VERIFIED]`
   - Resolved 5 audit findings from Task 003: strict `material: Material | null` typing in `BuildingGenerator.ts`, reconciled material count to 32, empirical flat heap sustained test wording, portable OS temp directories and Chrome path fallbacks, and exposed `npm run test:sustained` and `npm run test:cdp`.
@@ -149,8 +150,8 @@ All technical documents are stored in `/docs` and maintained under strict versio
   - Enhanced telemetry overlay (`src/ui/Telemetry.ts`) displaying real-time player state, speed, and 3D coordinates.
   - Verified in headless Chrome CDP tests (`scripts/test-cdp.mjs`) on both WebGPU (60 FPS) and WebGL 2 (60 FPS) with automated player locomotion, sprint, jump, camera orbit, and touch control simulation, capturing screenshots `screenshot-player-webgpu.png` and `screenshot-player-webgl2.png`.
   - Executed 60-second sustained stress test (`scripts/test-sustained.mjs`) with continuous active player movement and camera orbiting, demonstrating a solid 60 FPS and a stable flat JS heap (15.7 MB to 14.3 MB, delta -1.4 MB) with zero upward memory drift.
-- **Current Active Task:** `None (Awaiting Phase 6 Review & Approval)`
-- **Next Approved Task:** `Phase 6: Ambient Traffic & Pedestrian AI [PROPOSED]` (awaiting explicit user review of Task 006).
+- **Current Active Task:** `None (Awaiting Phase 7 Review & Approval)`
+- **Next Approved Task:** `Phase 7: Spatial World Streaming & LOD Management [PROPOSED]` (awaiting explicit user review of Task 007).
 
 ---
 
@@ -183,6 +184,11 @@ All technical documents are stored in `/docs` and maintained under strict versio
 ---
 
 ## 12. Verification & Audit Trail
+
+- **Document Version:** 1.8.0
+- **Audited By:** Senior Browser Game Engineer & Software Architect
+- **Audit Timestamp:** 2026-12-04T00:33:00+05:30
+- **Integrity Status:** `[VERIFIED - DESKTOP]` Task 007 Phase 6 Ambient Traffic & Pedestrian AI implemented and verified in headless Chrome (`test:traffic` 14 assertions x 2 backends, `test:pedestrians` 10 assertions x 2 backends + 12-config benchmark `60.0–60.4 FPS`, `test:vehicle` 75 assertions x 2, `test:physics` WebGPU/WebGL 2, `test:browser` 60 FPS WebGPU/WebGL 2, `test:sustained` 60s @ 762x428 and 600s @ 1280x720 locked at `60 FPS` across all samples with `159` traffic recycles and `24.2 -> 28.2 MB` cycling JS heap). Physical mobile devices remain `[UNVERIFIED]`.
 
 - **Document Version:** 1.7.0
 - **Audited By:** Senior Browser Game Engineer & Software Architect

@@ -39,13 +39,20 @@ export class Telemetry {
   private _vehicleSpeedKmh = 0;
   private _groundedWheels = 0;
 
-  // Runtime physics telemetry
+  // Runtime physics & ambient telemetry
   private _physicsStaticBodies = 0;
   private _physicsDynamicBodies = 0;
   private _physicsAnimatedBodies = 0;
   private _physicsStepMs = 0;
   private _vehicleUpdateMs = 0;
   private _totalSubstepMs = 0;
+  private _trafficActive = 0;
+  private _trafficCapacity = 0;
+  private _pedActive = 0;
+  private _pedCapacity = 0;
+  private _trafficAiMs = 0;
+  private _pedAiMs = 0;
+  private _ambientTotalMs = 0;
 
   constructor(
     container: HTMLElement,
@@ -84,10 +91,6 @@ export class Telemetry {
         <span class="telemetry-value" id="telemControlMode">ON_FOOT</span>
       </div>
       <div class="telemetry-row">
-        <span class="telemetry-label">FPS (Instant / 60-Avg):</span>
-        <span class="telemetry-value" id="telemFpsSummary">--</span>
-      </div>
-      <div class="telemetry-row">
         <span class="telemetry-label">FPS (Instant):</span>
         <span class="telemetry-value" id="telemFpsCurrent">--</span>
       </div>
@@ -118,6 +121,18 @@ export class Telemetry {
       <div class="telemetry-row">
         <span class="telemetry-label">Sim (Veh / Step):</span>
         <span class="telemetry-value" id="telemSimTiming">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Traffic (Act / Pool):</span>
+        <span class="telemetry-value" id="telemTrafficCount">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Pedestrians (Act / Pool):</span>
+        <span class="telemetry-value" id="telemPedCount">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">AI Sim (Trf / Ped / Tot):</span>
+        <span class="telemetry-value" id="telemAmbientTiming">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">JS Heap:</span>
@@ -174,9 +189,14 @@ export class Telemetry {
   }
 
   private startUpdating(intervalMs: number): void {
+    this._intervalId = window.setInterval(() => {
+      this.refreshNow();
+    }, intervalMs);
+  }
+
+  public refreshNow(): void {
     const statusEl = document.getElementById("telemStatus");
     const controlModeEl = document.getElementById("telemControlMode");
-    const fpsSummaryEl = document.getElementById("telemFpsSummary");
     const fpsCurrentEl = document.getElementById("telemFpsCurrent");
     const fpsAvgEl = document.getElementById("telemFpsAvg");
     const frameTimeEl = document.getElementById("telemFrameTime");
@@ -185,6 +205,9 @@ export class Telemetry {
     const physicsBodiesEl = document.getElementById("telemPhysicsBodies");
     const physicsStepEl = document.getElementById("telemPhysicsStep");
     const simTimingEl = document.getElementById("telemSimTiming");
+    const trafficCountEl = document.getElementById("telemTrafficCount");
+    const pedCountEl = document.getElementById("telemPedCount");
+    const ambientTimingEl = document.getElementById("telemAmbientTiming");
     const jsHeapEl = document.getElementById("telemJsHeap");
     const vehicleEl = document.getElementById("telemVehicle");
     const resolutionEl = document.getElementById("telemResolution");
@@ -193,71 +216,73 @@ export class Telemetry {
     const playerSpeedEl = document.getElementById("telemPlayerSpeed");
     const playerPosEl = document.getElementById("telemPlayerPos");
 
-    this._intervalId = window.setInterval(() => {
-      const currentFps = this._engine.getFps();
+    const currentFps = this._engine.getFps();
 
-      let avgFps = 0;
-      let avgDeltaMs = 0;
-      let maxDeltaMs = 0;
-      if (this._frameCount > 0 && this._rollingDeltaSum > 0) {
-        avgDeltaMs = this._rollingDeltaSum / this._frameCount;
-        if (avgDeltaMs > 0) {
-          avgFps = 1000 / avgDeltaMs;
-        }
-        for (let i = 0; i < this._frameCount; i++) {
-          const sample = this._frameTimeHistory[i] ?? 0;
-          if (sample > maxDeltaMs) maxDeltaMs = sample;
-        }
+    let avgFps = 0;
+    let avgDeltaMs = 0;
+    let maxDeltaMs = 0;
+    if (this._frameCount > 0 && this._rollingDeltaSum > 0) {
+      avgDeltaMs = this._rollingDeltaSum / this._frameCount;
+      if (avgDeltaMs > 0) {
+        avgFps = 1000 / avgDeltaMs;
       }
+      for (let i = 0; i < this._frameCount; i++) {
+        const sample = this._frameTimeHistory[i] ?? 0;
+        if (sample > maxDeltaMs) maxDeltaMs = sample;
+      }
+    }
 
-      const engineAny = this._engine as unknown as { drawCalls?: number };
-      const drawCallsValue = typeof engineAny.drawCalls === "number" ? engineAny.drawCalls : "N/A";
+    const engineAny = this._engine as unknown as { drawCalls?: number };
+    const drawCallsValue = typeof engineAny.drawCalls === "number" ? engineAny.drawCalls : "N/A";
 
-      const perfMem = (performance as PerformanceWithMemory).memory;
-      const jsHeapText =
-        perfMem && typeof perfMem.usedJSHeapSize === "number"
-          ? `${(perfMem.usedJSHeapSize / 1048576).toFixed(1)} MB`
-          : "N/A";
+    const perfMem = (performance as PerformanceWithMemory).memory;
+    const jsHeapText =
+      perfMem && typeof perfMem.usedJSHeapSize === "number"
+        ? `${(perfMem.usedJSHeapSize / 1048576).toFixed(1)} MB`
+        : "N/A";
 
-      if (this._status === "Initializing") {
-        this._status = "Running";
-      }
+    if (this._status === "Initializing") {
+      this._status = "Running";
+    }
 
-      const instFpsRounded = Math.round(Number.isFinite(currentFps) ? currentFps : 0);
-      const avgFpsRounded = Math.round(Number.isFinite(avgFps) ? avgFps : 0);
+    const instFpsRounded = Math.round(Number.isFinite(currentFps) ? currentFps : 0);
+    const avgFpsRounded = Math.round(Number.isFinite(avgFps) ? avgFps : 0);
 
-      if (statusEl) statusEl.textContent = this._status;
-      if (controlModeEl) controlModeEl.textContent = this._controlMode;
-      if (fpsSummaryEl) fpsSummaryEl.textContent = `${instFpsRounded} / ${avgFpsRounded}`;
-      if (fpsCurrentEl) fpsCurrentEl.textContent = instFpsRounded.toString();
-      if (fpsAvgEl) fpsAvgEl.textContent = avgFpsRounded.toString();
-      if (frameTimeEl) {
-        frameTimeEl.textContent =
-          this._frameCount > 0
-            ? `${avgDeltaMs.toFixed(1)} / ${maxDeltaMs.toFixed(1)} ms`
-            : "--";
-      }
-      if (meshesEl) meshesEl.textContent = this._scene.getActiveMeshes().length.toString();
-      if (drawCallsEl) drawCallsEl.textContent = drawCallsValue.toString();
-      if (physicsBodiesEl) {
-        physicsBodiesEl.textContent = `${this._physicsStaticBodies} / ${this._physicsDynamicBodies} / ${this._physicsAnimatedBodies}`;
-      }
-      if (physicsStepEl) physicsStepEl.textContent = `${this._physicsStepMs.toFixed(2)} ms`;
-      if (simTimingEl) {
-        simTimingEl.textContent = `${this._vehicleUpdateMs.toFixed(2)} / ${this._totalSubstepMs.toFixed(2)} ms`;
-      }
-      if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
-      if (vehicleEl) {
-        vehicleEl.textContent = `${this._vehicleSpeedKmh.toFixed(1)} km/h | ${this._groundedWheels}/4`;
-      }
-      if (resolutionEl) resolutionEl.textContent = `${this._canvas.width}×${this._canvas.height}`;
-      if (dprEl) dprEl.textContent = window.devicePixelRatio.toFixed(2);
-      if (playerStateEl) playerStateEl.textContent = this._playerState;
-      if (playerSpeedEl) playerSpeedEl.textContent = `${this._playerSpeed.toFixed(1)} m/s`;
-      if (playerPosEl) {
-        playerPosEl.textContent = `${this._playerPosX.toFixed(1)}, ${this._playerPosY.toFixed(1)}, ${this._playerPosZ.toFixed(1)}`;
-      }
-    }, intervalMs);
+    if (statusEl) statusEl.textContent = this._status;
+    if (controlModeEl) controlModeEl.textContent = this._controlMode;
+    if (fpsCurrentEl) fpsCurrentEl.textContent = instFpsRounded.toString();
+    if (fpsAvgEl) fpsAvgEl.textContent = avgFpsRounded.toString();
+    if (frameTimeEl) {
+      frameTimeEl.textContent =
+        this._frameCount > 0
+          ? `${avgDeltaMs.toFixed(1)} / ${maxDeltaMs.toFixed(1)} ms`
+          : "--";
+    }
+    if (meshesEl) meshesEl.textContent = this._scene.getActiveMeshes().length.toString();
+    if (drawCallsEl) drawCallsEl.textContent = drawCallsValue.toString();
+    if (physicsBodiesEl) {
+      physicsBodiesEl.textContent = `${this._physicsStaticBodies} / ${this._physicsDynamicBodies} / ${this._physicsAnimatedBodies}`;
+    }
+    if (physicsStepEl) physicsStepEl.textContent = `${this._physicsStepMs.toFixed(2)} ms`;
+    if (simTimingEl) {
+      simTimingEl.textContent = `${this._vehicleUpdateMs.toFixed(2)} / ${this._totalSubstepMs.toFixed(2)} ms`;
+    }
+    if (trafficCountEl) trafficCountEl.textContent = `${this._trafficActive} / ${this._trafficCapacity}`;
+    if (pedCountEl) pedCountEl.textContent = `${this._pedActive} / ${this._pedCapacity}`;
+    if (ambientTimingEl) {
+      ambientTimingEl.textContent = `${this._trafficAiMs.toFixed(2)} / ${this._pedAiMs.toFixed(2)} / ${this._ambientTotalMs.toFixed(2)} ms`;
+    }
+    if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
+    if (vehicleEl) {
+      vehicleEl.textContent = `${this._vehicleSpeedKmh.toFixed(1)} km/h | ${this._groundedWheels}/4`;
+    }
+    if (resolutionEl) resolutionEl.textContent = `${this._canvas.width}×${this._canvas.height}`;
+    if (dprEl) dprEl.textContent = window.devicePixelRatio.toFixed(2);
+    if (playerStateEl) playerStateEl.textContent = this._playerState;
+    if (playerSpeedEl) playerSpeedEl.textContent = `${this._playerSpeed.toFixed(1)} m/s`;
+    if (playerPosEl) {
+      playerPosEl.textContent = `${this._playerPosX.toFixed(1)}, ${this._playerPosY.toFixed(1)}, ${this._playerPosZ.toFixed(1)}`;
+    }
   }
 
   public updatePlayer(state: string, speed: number, x: number, y: number, z: number): void {
@@ -288,6 +313,24 @@ export class Telemetry {
     this._physicsStepMs = havokStepMs;
     this._vehicleUpdateMs = vehicleUpdateMs;
     this._totalSubstepMs = totalSubstepMs;
+  }
+
+  public updateAmbient(
+    trafficActive: number,
+    trafficCapacity: number,
+    pedActive: number,
+    pedCapacity: number,
+    trafficAiMs: number,
+    pedAiMs: number,
+    ambientTotalMs: number
+  ): void {
+    this._trafficActive = trafficActive;
+    this._trafficCapacity = trafficCapacity;
+    this._pedActive = pedActive;
+    this._pedCapacity = pedCapacity;
+    this._trafficAiMs = trafficAiMs;
+    this._pedAiMs = pedAiMs;
+    this._ambientTotalMs = ambientTotalMs;
   }
 
   public setStatus(status: string): void {

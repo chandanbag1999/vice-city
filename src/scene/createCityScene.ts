@@ -17,6 +17,8 @@ import { VehicleCamera } from "../camera/VehicleCamera";
 import { VehicleManager } from "../vehicles/VehicleManager";
 import { VehicleHUD } from "../ui/VehicleHUD";
 import { PlayerVehicleInteraction } from "../gameplay/PlayerVehicleInteraction";
+import { AmbientSimulation } from "../simulation/AmbientSimulation";
+import { AmbientDebug } from "../ui/AmbientDebug";
 
 export interface CitySceneResult {
   scene: Scene;
@@ -30,6 +32,8 @@ export interface CitySceneResult {
   vehicles: VehicleManager;
   vehicleHud: VehicleHUD;
   interaction: PlayerVehicleInteraction;
+  ambient: AmbientSimulation;
+  ambientDebug: AmbientDebug;
   debug: PhysicsDebug;
   dispose(): void;
 }
@@ -125,8 +129,19 @@ export async function createCityScene(
     );
     cleanup.push(() => interaction.dispose());
 
+    const urlParams = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+    const ambientParam = urlParams?.get("ambient");
+    const initTraffic = ambientParam === "0" ? 0 : ambientParam === "bench" ? 10 : undefined;
+    const initPed = ambientParam === "0" ? 0 : ambientParam === "bench" ? 20 : undefined;
+
+    const ambient = new AmbientSimulation(scene, physics, initTraffic, initPed);
+    cleanup.push(() => ambient.dispose());
+
     const debug = new PhysicsDebug(physics, props, player, vehicles, interaction, appContainer);
     cleanup.push(() => debug.dispose());
+
+    const ambientDebug = new AmbientDebug(scene, ambient, appContainer);
+    cleanup.push(() => ambientDebug.dispose());
 
     return {
       scene,
@@ -140,6 +155,8 @@ export async function createCityScene(
       vehicles,
       vehicleHud,
       interaction,
+      ambient,
+      ambientDebug,
       debug,
       dispose,
     };

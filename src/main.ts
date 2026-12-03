@@ -88,7 +88,17 @@ async function bootstrap(): Promise<void> {
 
     const current = city;
     const stepSimulation = (dt: number): void => {
-      current.interaction.stepSubstep(dt, current.input.getState() as Parameters<typeof current.interaction.stepSubstep>[1]);
+      const inputState = current.input.getState() as Parameters<
+        typeof current.interaction.stepSubstep
+      >[1];
+      current.interaction.stepSubstep(dt, inputState);
+      current.ambient.step(
+        dt,
+        current.player.position,
+        !current.interaction.isDriving,
+        current.vehicles.vehicle.position,
+        current.vehicles.runtimeState.speedMetersPerSec
+      );
     };
 
     engine.onContextLostObservable.add(() => {
@@ -118,6 +128,7 @@ async function bootstrap(): Promise<void> {
       const playerState = current.player.getRuntimeState();
       const vehicleState = current.vehicles.runtimeState;
       const bodyCounts = current.physics.getBodyCounts();
+      const ambientMetrics = current.ambient.getMetrics();
 
       telemetry?.updatePlayer(
         playerState.state,
@@ -138,6 +149,15 @@ async function bootstrap(): Promise<void> {
         current.physics.stepMilliseconds,
         vehicleState.controllerUpdateMs,
         current.physics.totalSubstepMilliseconds
+      );
+      telemetry?.updateAmbient(
+        ambientMetrics.trafficActive,
+        ambientMetrics.trafficCapacity,
+        ambientMetrics.pedActive,
+        ambientMetrics.pedCapacity,
+        ambientMetrics.trafficMs,
+        ambientMetrics.pedMs,
+        ambientMetrics.combinedMs
       );
 
       current.scene.render();

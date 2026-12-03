@@ -241,9 +241,9 @@ async function main() {
       `,
     });
 
-    console.log(`\nStarting ${DURATION_SEC}s driving & physics sampling (samples every 5 seconds):`);
-    console.log("Time (s) | Inst FPS | Avg FPS | Frame ms   | Phys Step | Bodies     | JS Heap | Mode       | Vehicle");
-    console.log("-----------------------------------------------------------------------------------------------------------");
+    console.log(`\nStarting ${DURATION_SEC}s driving, traffic & pedestrian sampling (samples every 5 seconds):`);
+    console.log("Time (s) | Inst FPS | Avg FPS | Frame ms   | Phys Step | Bodies      | JS Heap | Mode       | Trf/Ped | AI ms (Recyc)");
+    console.log("-------------------------------------------------------------------------------------------------------------------------------");
 
     const samples = [];
     const intervalSec = 5;
@@ -257,7 +257,10 @@ async function main() {
             const memoryMb = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : 'N/A';
             const g = window.__game;
             const vehPos = g?.vehicles?.vehicle?.position;
-            const finite = vehPos ? (Number.isFinite(vehPos.x) && Number.isFinite(vehPos.y) && Number.isFinite(vehPos.z)) : true;
+            const am = g?.ambient?.getMetrics();
+            const trfOk = g?.ambient?.traffic?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
+            const pedOk = g?.ambient?.pedestrians?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
+            const finite = (vehPos ? (Number.isFinite(vehPos.x) && Number.isFinite(vehPos.y) && Number.isFinite(vehPos.z)) : true) && trfOk && pedOk;
             return {
               status: document.getElementById('telemStatus')?.textContent ?? 'N/A',
               mode: document.getElementById('telemControlMode')?.textContent ?? 'N/A',
@@ -267,7 +270,8 @@ async function main() {
               physStep: document.getElementById('telemPhysicsStep')?.textContent ?? 'N/A',
               bodies: document.getElementById('telemPhysicsBodies')?.textContent ?? 'N/A',
               vehicle: document.getElementById('telemVehicle')?.textContent ?? 'N/A',
-              resolution: document.getElementById('telemResolution')?.textContent ?? 'N/A',
+              trfPed: am ? am.trafficActive + '/' + am.pedActive : 'N/A',
+              aiSummary: am ? am.combinedMs.toFixed(2) + 'ms (' + am.trafficRecycles + ')' : 'N/A',
               finite,
               heapMb: memoryMb
             };
@@ -277,10 +281,10 @@ async function main() {
       });
 
       const s = evalRes.result.value;
-      if (!s.finite) throw new Error(`Non-finite vehicle coordinates at ${elapsed}s`);
+      if (!s.finite) throw new Error(`Non-finite simulation coordinates at ${elapsed}s`);
       samples.push({ elapsed, ...s });
       console.log(
-        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(8)} | ${String(s.fpsAvg).padStart(7)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(9)} | ${String(s.bodies).padStart(10)} | ${String(s.heapMb).padStart(7)} | ${String(s.mode).padStart(10)} | ${s.vehicle}`
+        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(8)} | ${String(s.fpsAvg).padStart(7)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(9)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(7)} | ${String(s.mode).padStart(10)} | ${String(s.trfPed).padStart(7)} | ${s.aiSummary}`
       );
     }
 

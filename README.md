@@ -105,6 +105,18 @@ Vice-City/
 │   │   ├── InputTypes.ts      # Normalized InputState contract
 │   │   ├── KeyboardMouseInput.ts # WASD, Shift, Space, F, pointer lock & blur protection
 │   │   └── TouchInput.ts      # Mode-aware multi-touch joystick & driving action buttons
+│   ├── navigation/            # Road and sidewalk navigation graphs
+│   │   ├── NavigationTypes.ts # Directed waypoint, curve, intersection & crosswalk schemas
+│   │   ├── RoadGraph.ts       # Right-hand road traversal queries, smooth Bezier paths & RNG
+│   │   ├── RoadGraphBuilder.ts# District road topology + graph validation against hazards
+│   │   └── SidewalkGraph.ts   # Connected sidewalk loops, crosswalks & obstacle footprint table
+│   ├── pedestrians/           # Pooled procedural ambient pedestrian simulation
+│   │   ├── PedestrianAgent.ts # Sidewalk wander, crosswalk yield/cross & avoidance steering
+│   │   ├── PedestrianConfig.ts# Curbs, avoidance radii, speed & pool capacity constants
+│   │   ├── PedestrianManager.ts # Deterministic spawn/recycle & crowd simulation stepping
+│   │   ├── PedestrianModel.ts # Pooled low-poly instanced meshes with limb animation
+│   │   ├── PedestrianPool.ts  # 24-slot pre-allocated Havok ANIMATED capsule proxy pool
+│   │   └── PedestrianState.ts # Pedestrian finite state machine definitions
 │   ├── physics/               # Havok Physics V2 subsystem
 │   │   ├── CameraProbe.ts     # Volumetric sphere-cast probe for camera obstruction
 │   │   ├── CharacterStep.ts   # Curb step-up sweep assist for PhysicsCharacterController
@@ -120,10 +132,19 @@ Vice-City/
 │   │   ├── PlayerController.ts# PhysicsCharacterController wrapper & 7-state FSM
 │   │   └── PlayerState.ts     # Movement state enum (IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND)
 │   ├── scene/                 # Scene creation & geometry management
-│   │   ├── createCityScene.ts # Controllable city block + Havok physics + vehicle scene assembly
+│   │   ├── createCityScene.ts # Controllable city block + Havok physics + vehicle + ambient assembly
 │   │   └── createTestScene.ts # 3D geometric test environment & orbit camera
+│   ├── simulation/            # Ambient population orchestrator
+│   │   └── AmbientSimulation.ts # Unified TrafficManager, PedestrianManager & IntersectionController
+│   ├── traffic/               # Pooled kinematic ambient traffic simulation
+│   │   ├── IntersectionController.ts # T-intersection reservation & pedestrian crosswalk handshake
+│   │   ├── TrafficAgent.ts    # Waypoint following, corridor braking & staggered Havok raycasts
+│   │   ├── TrafficConfig.ts   # Speed limits, spacing, pool size (12) & yield constants
+│   │   ├── TrafficManager.ts  # Lane-aware spawn/despawn recycling & traffic stepping
+│   │   └── TrafficVehiclePool.ts # 12-slot pre-allocated sedan pool with ANIMATED Havok bodies
 │   ├── ui/                    # UI & diagnostic telemetry
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, physics/sim ms, heap, player/vehicle)
+│   │   ├── AmbientDebug.ts    # Optional F6 debug overlay (road/sidewalk graphs, headings, zones)
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, physics/AI ms, heap, player/vehicle)
 │   │   ├── VehicleHUD.ts      # Speedometer (km/h), gear, grounded wheels & entry/exit prompts
 │   │   └── VirtualJoystick.ts # Responsive floating thumbstick & mode-aware driving overlay
 │   ├── vehicles/              # Raycast suspension passenger vehicle subsystem
@@ -162,7 +183,7 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 5: Drivable Vehicle Simulation `[VERIFIED]`** (Desktop WebGPU/WebGL 2 & simulated touch verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with `@babylonjs/havok` (`1.3.14`), a 4-wheel raycast suspension car, solid roadside prop colliders, safe enter/exit transitions, and live driving HUD.
+> **Phase 6: Ambient Traffic & Pedestrian AI `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and sustained soak verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with pooled right-hand ambient vehicles (`5` default / `10` stress / `12` pool), pooled walking sidewalk pedestrians (`10` default / `20` stress / `24` pool), T-intersection & crosswalk yielding, player physics collisions, and an optional `F6` navigation debug overlay.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
@@ -170,6 +191,7 @@ Vice-City/
   - **On Foot:** `W / A / S / D` move, `Shift` sprint (up to `8.8 m/s`), `Space` jump, `F` enter nearby vehicle
   - **Driving:** `W / S` or `Up / Down` throttle / brake / reverse, `A / D` or `Left / Right` steer, `Space` handbrake, `F` exit vehicle (when speed ≤ 2.5 m/s), `R` reset overturned/stuck vehicle
   - **F4 (or Debug Panel):** Toggle Havok colliders, player capsule, vehicle suspension rays, contact markers, and center-of-mass inspector (`OFF` by default)
+  - **F6 (or Debug Panel):** Toggle ambient navigation graphs (road lanes, sidewalks, crosswalks, intersection zone, forward headings, AI queries — `OFF` by default)
   - **Mouse / Esc:** Spherical orbit camera look / release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
   - **On Foot:** Floating bottom-left thumbstick, right-half swipe camera orbit, `RUN`, `JUMP`, and contextual `DRIVE` button
@@ -205,7 +227,13 @@ pnpm run test:physics
 # Run automated drivable vehicle, interaction, camera & HUD suite (WebGPU & WebGL 2)
 pnpm run test:vehicle
 
-# Run sustained driving & physics stress profiling test (default 60s; supports SUSTAINED_SECONDS=600)
+# Run automated ambient traffic & intersection coordination suite (WebGPU & WebGL 2)
+pnpm run test:traffic
+
+# Run automated pedestrian AI, crosswalk & multi-config benchmark suite (WebGPU & WebGL 2)
+pnpm run test:pedestrians
+
+# Run sustained driving, physics & ambient AI profiling test (default 60s; supports SUSTAINED_SECONDS=600)
 pnpm run test:sustained
 ```
 

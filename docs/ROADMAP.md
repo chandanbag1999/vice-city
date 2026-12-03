@@ -153,17 +153,23 @@ flowchart TD
 ---
 
 ### Phase 6: Ambient Traffic & Pedestrian AI
-- **Status:** `[NOT_STARTED]`
-- **Objective:** Populate the city grid with autonomous ambient vehicles conforming to road lanes and wandering sidewalk pedestrians.
+- **Status:** `[VERIFIED - DESKTOP]` (Desktop WebGPU/WebGL 2, `762x428` & `1280x720` multi-config benchmarks, and 600s sustained soak verified; physical mobile device testing `[UNVERIFIED]`)
+- **Objective:** Populate the city grid with autonomous ambient vehicles conforming to right-hand road lanes and walking sidewalk pedestrians.
 - **Prerequisites:** Phase 5 vehicle system.
-- **Expected Deliverables:**
-  - Road network waypoint graph with lane directions.
-  - Pooled traffic vehicle spawner (max 10–12 active within 150m radius).
-  - Simple forward obstacle detection raycasts for traffic braking.
-  - Pedestrian wander state machine using low-poly pooled models.
-- **Technical Risks:** CPU overhead from AI pathing; crowd simulation GC allocations.
-- **Verification Method:** Profiler audit checking CPU frame time impact with 10 cars and 20 pedestrians active simultaneously.
-- **Completion Criteria:** Total traffic/pedestrian tick < 2.0ms per frame; zero runtime GC spikes.
+- **Completed Deliverables:**
+  - `src/navigation/` (`NavigationTypes.ts`, `RoadGraph.ts`, `RoadGraphBuilder.ts`, `SidewalkGraph.ts`): Directed right-hand `38`-node road graph (`3` spawns, `3` terminals, smooth Bezier intersection curves, ramp/prop clearance validation) and `24`-node connected sidewalk/crosswalk graph (`13` spawns) with building/prop footprints derived directly from scene presets.
+  - `src/traffic/` (`TrafficConfig.ts`, `IntersectionController.ts`, `TrafficVehiclePool.ts`, `TrafficAgent.ts`, `TrafficManager.ts`): `12`-slot pre-allocated sedan pool (`5` default / `10` benchmark) using Havok `ANIMATED` colliders (`AMBIENT_TRAFFIC_MASK`), staggered forward Havok raycasts (`2` agents/substep) + geometric corridor obstacle braking, T-intersection & crosswalk yielding, deterministic spawn spacing, and `12s` non-player stall recovery.
+  - `src/pedestrians/` (`PedestrianConfig.ts`, `PedestrianState.ts`, `PedestrianModel.ts`, `PedestrianPool.ts`, `PedestrianAgent.ts`, `PedestrianManager.ts`): `24`-slot pre-allocated articulated pedestrian pool (`10` default / `20` benchmark) using instanced shared clothing/skin meshes, `0.25m` radius `ANIMATED` capsule proxies (`NPC_MASK`), `0.18m` curb height transitions, crosswalk safety handshake, and obstacle/crowd/vehicle separation.
+  - `src/simulation/AmbientSimulation.ts` & `src/ui/AmbientDebug.ts`: Fixed-substep coordinator and optional `F6` navigation debug overlay (`OFF` by default), plus Telemetry integration (`Traffic`, `Pedestrians`, `AI Sim` timings) and Task 006 review fixes (removed duplicate FPS row, horizontal idle velocity deadband eliminating `0.5–0.9 km/h` parked creep).
+- **Technical Risks & Mitigations:** Kept full 4-wheel raycast suspension exclusively on the player car while using pooled kinematic `ANIMATED` proxies for ambient actors; pre-allocated 36 pool slots keep runtime `S/D/A` counts constant (`52 / 10 / 37` on foot, `52 / 10 / 36` driving) with zero GC churn during continuous recycles. Physical mobile testing remains `[UNVERIFIED]`.
+- **Verification Results:**
+  - `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`: 0 errors (`814` modules, `1,873.19 kB` main chunk, `471.17 kB` gzip).
+  - `pnpm run test:browser`: Passed on WebGPU and WebGL 2 (`60/60 FPS`, `52 / 10 / 37`).
+  - `pnpm run test:physics` & `pnpm run test:vehicle`: Passed on both backends (`75` vehicle assertions x 2, Havok WASM + `.error-card` verified).
+  - `pnpm run test:traffic`: `14` assertions passed on WebGPU and `14` on WebGL 2 (lane following, obstacles, intersection conflict/expiry/release, player collision, `F6` toggle, pool/disposal parity).
+  - `pnpm run test:pedestrians`: `10` assertions passed on WebGPU and `10` on WebGL 2 plus 12-run `762x428` & `1280x720` benchmark matrix (`0/0`, `5/10`, `10/20`) all at `60.0–60.4 FPS` (`<= 21.2 ms` warmed max, `0.20–0.30 ms` combined AI step).
+  - `pnpm run test:sustained`: 60s (`60 FPS`, `28` recycles, `30.1 -> 23.2 MB`) and post-fix 600s (`1280x720`, `60 FPS` across every sample, `0.00–0.40 ms` AI step, `159` continuous traffic recycles, heap `24.2 -> 28.2 MB` within cyclic band).
+- **Completion Criteria:** Exceeded `< 2.0 ms` AI target (`0.20–0.30 ms` measured at 10 vehicles / 20 pedestrians) with zero GC stutter; ready for Phase 7 review upon explicit user approval.
 
 ---
 

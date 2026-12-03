@@ -86,7 +86,8 @@ export class VehicleController {
     body.getLinearVelocityToRef(this._linVel);
     body.getAngularVelocityToRef(this._angVel);
 
-    const speed = this._linVel.length();
+    const horizSpeed = Math.hypot(this._linVel.x, this._linVel.z);
+    const speed = groundedWheels > 0 ? horizSpeed : this._linVel.length();
     const forwardSpeed = this._linVel.dot(this._chassisForward);
 
     // 3. Control inputs (neutral parked idle when unoccupied)
@@ -214,9 +215,9 @@ export class VehicleController {
           }
         }
       } else {
-        // Coasting rolling resistance + aero drag + gentle idle hold at very low speed
+        // Coasting rolling resistance + aero drag + idle hold at very low speed
         if (!isOccupied && Math.abs(vLong) < 0.35) {
-          fLong = (-vLong * cornerMass * 0.5) / dt;
+          fLong = (-vLong * cornerMass * 0.9) / dt;
         } else {
           fLong =
             -cfg.rollingResistance * perWheelShare * vLong -
@@ -255,9 +256,17 @@ export class VehicleController {
 
     const totalEnd = performance.now();
 
-    this._runtime.speedMetersPerSec = speed;
-    this._runtime.speedKmh = speed * 3.6;
-    this._runtime.forwardSpeed = forwardSpeed;
+    const isDeadbandIdle =
+      groundedWheels >= 3 &&
+      speed < 0.08 &&
+      Math.abs(forwardSpeed) < 0.08 &&
+      (!isOccupied || (throttle < 0.05 && brake < 0.05));
+    const displaySpeed = isDeadbandIdle ? 0 : speed;
+    const displayForward = isDeadbandIdle ? 0 : forwardSpeed;
+
+    this._runtime.speedMetersPerSec = displaySpeed;
+    this._runtime.speedKmh = displaySpeed * 3.6;
+    this._runtime.forwardSpeed = displayForward;
     this._runtime.groundedWheels = groundedWheels;
     this._runtime.steerAngle = this._steerAngle;
     this._runtime.isReversing = isReversing;

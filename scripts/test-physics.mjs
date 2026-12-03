@@ -146,7 +146,7 @@ async function runFailureHandlingTest(cdpPort) {
       }
     });
 
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
 
     const evaluate = async (expression) => {
       const r = await client.send("Runtime.evaluate", {
@@ -221,7 +221,7 @@ async function runBackendSuite(fallback, cdpPort) {
       });
     }
 
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
 
     const evaluate = async (expression) => {
       const r = await client.send("Runtime.evaluate", {
@@ -480,7 +480,7 @@ async function captureGameplayScreenshot(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
     for (let i = 0; i < 60; i++) {
       const r = await client.send("Runtime.evaluate", {
         expression: "Boolean(window.__game)",

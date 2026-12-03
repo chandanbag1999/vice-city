@@ -125,32 +125,23 @@ graph TD
 
 ---
 
-## 4. Traffic & Pedestrian Simulation (`SYS-TRF`)
+## 4. Traffic & Pedestrian Simulation (`SYS-TRF`) `[VERIFIED - DESKTOP]`
 
 ### 4.1 Responsibility
-Populates urban streets with ambient vehicular traffic and sidewalk pedestrians to create a living city atmosphere without exceeding the CPU and memory budget.
+Populates urban streets with autonomous ambient vehicles conforming to right-hand road lanes and walking sidewalk pedestrians using deterministic, pre-allocated object pools within tight CPU and heap limits.
 
-### 4.2 Architectural Design: Distance-Based Pooling
-```mermaid
-graph TD
-    Center[Player Coordinates] --> InnerZone[0 - 50m: Fully Simulated Active Vehicles]
-    Center --> OuterZone[50 - 150m: Kinematic Waypoint Vehicles]
-    Center --> CullZone[> 150m: Despawn & Return to Pool]
-```
+### 4.2 Architectural Split: Player Raycast Car vs Pooled Kinematic Ambient Agents
+- **Player Vehicle:** Remains the sole full 4-wheel Havok raycast suspension rigid body (`VehicleEntity`).
+- **Ambient Traffic (`src/traffic/`):** Pre-allocated **12-slot** pool (`TrafficVehiclePool`) with original multi-color procedural sedans, instanced wheels, and `PhysicsMotionType.ANIMATED` (`PhysicsPrestepType.ACTION`) box colliders on `CollisionLayers.vehicle` (`AMBIENT_TRAFFIC_MASK`), eliminating unnecessary 48-raycast/frame suspension overhead. Default active count: `5` (benchmark stress preset: `10`, zero-ambient flag: `?ambient=0`).
+- **Ambient Pedestrians (`src/pedestrians/`):** Pre-allocated **24-slot** pool (`PedestrianPool`) using shared low-poly instanced clothing/skin palette geometry, height scaling (`0.94..1.06`), limb swing animation, and `PhysicsMotionType.ANIMATED` capsule proxies (`0.25m` radius, `CollisionLayers.npc`, `NPC_MASK`) colliding with the player, player vehicle, and dynamic props without triggering recursive NPC-world sweeps. Default active count: `10` (benchmark stress preset: `20`).
 
-### 4.3 Node-Based Navigation
-- City streets contain pre-baked waypoint splines (`RoadNode`).
-- Each node stores: `position: Vector3`, `nextNodes: RoadNode[]`, `speedLimit: number`.
-- Ambient vehicles advance along waypoints using simple kinematic translation (`position += velocity * dt`), checking a forward ray (10m) for obstruction. If obstructed, vehicle applies brakes.
+### 4.3 Directed Navigation & Coordination (`src/navigation/`, `src/traffic/IntersectionController.ts`)
+- **Road Graph (`RoadGraphBuilder`, `RoadGraph`):** `38` directed right-hand nodes (`3` spawns, `3` terminals) with smooth Bezier T-intersection turns connecting `AVENUE_SOUTH`, `AVENUE_NORTH`, and `SIDE_EAST`, positioned cleanly clear of the `30°` test ramp (`X <= 17.5`) and dynamic prop cluster (`Z <= 24.5`). Deterministic recycling swaps finished/out-of-range agents back to clear lane-aware spawns (`3.6m` cross-lane / `7.5m` same-lane check).
+- **Intersection & Crosswalk Handshake (`IntersectionController`):** Permits compatible simultaneous straight-through flows (`AVENUE_NORTH` + `AVENUE_SOUTH`), serializes conflicting turning reservations with FIFO order and `5.0s` stall expiry/cooldown, and synchronizes `CROSSWALK_SOUTH` / `CROSSWALK_NORTH` / `CROSSWALK_EAST` pedestrian claims (`8.0s` timeout) so traffic yields before active zebra crossings and waits behind lead/player vehicles using geometric corridor checks + staggered Havok forward raycasts (`2` agents per substep).
+- **Sidewalk & Crosswalk Graph (`SidewalkGraph`):** Connected `24`-node pedestrian network (`13` spawns) with static obstacle footprints derived directly from `CITY_BUILDING_PRESETS` and `propLayout.ts`, `0.18m` curb height transitions, crosswalk waiting/crossing state machine (`WALKING`, `AVOIDING_OBSTACLE`, `WAITING_AT_CROSSWALK`, `CROSSING`), and local crowd/vehicle/player separation.
 
-### 4.4 Pedestrian Crowds
-- Pedestrians use Babylon.js `Thin Instances` or low-poly shared meshes.
-- Wandering behavior is driven by a simple finite state machine: `Wander -> Wait at Crossing -> Cross Street -> Wander`.
-
-### 4.5 Performance & Scaling Hypotheses
-- Max concurrent active traffic vehicles: **12 `[PROPOSED]`** (initial hypothesis).
-- Max concurrent active pedestrians: **20 `[PROPOSED]`** (initial hypothesis).
-- Total CPU time budget for traffic & pedestrian tick: **< 1.5ms per frame `[PROPOSED]`** (subject to empirical measurement).
+### 4.4 Measured Performance
+- Measured at `60.0–60.3 FPS` (`16.60–16.66 ms` avg, `<= 20.3 ms` warmed max frame time) across `762x428` and `1280x720` on both WebGPU and WebGL 2 in the `10` vehicle / `20` pedestrian stress configuration, with combined AI step `0.20–0.30 ms` (`< 1.5 ms` budget) and zero idle pool leak.
 
 ---
 

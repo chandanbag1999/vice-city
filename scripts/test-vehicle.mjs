@@ -97,7 +97,7 @@ async function runBackendSuite(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
 
     for (let i = 0; i < 60; i++) {
       const r = await client.send("Runtime.evaluate", {
@@ -190,8 +190,9 @@ async function runBackendSuite(fallback, cdpPort) {
 
       assert("backend", g.backend === "${fallback ? "WebGL 2" : "WebGPU"}", g.backend);
 
-      // 1. Spawn stability & 4/4 wheels grounded
+      // 1. Spawn stability & 4/4 wheels grounded + 0.0 km/h parked speedometer check
       resetAll();
+      const baseFootAnimated = g.physics.getBodyCounts().animatedCount;
       const startY = g.vehicles.vehicle.position.y;
       const startPos = g.vehicles.vehicle.position.clone();
       step(120);
@@ -204,12 +205,14 @@ async function runBackendSuite(fallback, cdpPort) {
         "vehicle spawn & idle suspension",
         g.vehicles.runtimeState.groundedWheels === 4 &&
           Math.abs(afterIdleY - startY) < 0.08 &&
-          idleDrift < 0.15,
+          idleDrift < 0.15 &&
+          g.vehicles.runtimeState.speedKmh === 0,
         {
           grounded: g.vehicles.runtimeState.groundedWheels,
           startY,
           afterIdleY,
           idleDrift,
+          speedKmh: g.vehicles.runtimeState.speedKmh,
         }
       );
 
@@ -226,8 +229,8 @@ async function runBackendSuite(fallback, cdpPort) {
         "driving removes character collider",
         g.player.isCollisionActive === false &&
           g.player.character.rootNode.isEnabled() === false &&
-          drivingCounts.animatedCount === 0,
-        { isCollisionActive: g.player.isCollisionActive, counts: { ...drivingCounts } }
+          drivingCounts.animatedCount === baseFootAnimated - 1,
+        { isCollisionActive: g.player.isCollisionActive, baseFootAnimated, counts: { ...drivingCounts } }
       );
 
       // 4. Held F edge-trigger does not immediately exit
@@ -381,11 +384,11 @@ async function runBackendSuite(fallback, cdpPort) {
 
       // 15. Unobstructed exit + edge-triggered held F + repeated enter/exit cycles
       enterAtDoor();
-      const baseFootBodyCounts = { total: 63, staticCount: 52, dynamicCount: 10, animatedCount: 1 };
+      const baseFootBodyCounts = { staticCount: 52, dynamicCount: 10, animatedCount: baseFootAnimated };
       for (let cycle = 0; cycle < 5; cycle++) {
         step(1, { interactVehicle: true });
         step(1, { interactVehicle: false });
-        if (g.interaction.mode !== "ON_FOOT" || g.physics.getBodyCounts().animatedCount !== 1) {
+        if (g.interaction.mode !== "ON_FOOT" || g.physics.getBodyCounts().animatedCount !== baseFootAnimated) {
           throw new Error("Exit failed on cycle " + cycle);
         }
         // Re-walk/place right next to door and enter
@@ -393,7 +396,7 @@ async function runBackendSuite(fallback, cdpPort) {
         step(10);
         step(1, { interactVehicle: true });
         step(1, { interactVehicle: false });
-        if (g.interaction.mode !== "DRIVING" || g.physics.getBodyCounts().animatedCount !== 0) {
+        if (g.interaction.mode !== "DRIVING" || g.physics.getBodyCounts().animatedCount !== baseFootAnimated - 1) {
           throw new Error("Re-enter failed on cycle " + cycle);
         }
       }
@@ -615,7 +618,7 @@ async function captureVehicleScreenshots(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
     for (let i = 0; i < 60; i++) {
       const r = await client.send("Runtime.evaluate", {
         expression: "Boolean(window.__game)",

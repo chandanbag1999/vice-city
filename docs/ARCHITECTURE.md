@@ -144,9 +144,10 @@ Every Frame (requestAnimationFrame / engine.runRenderLoop):
 ├── 2. Capture Edge-Triggered Vehicle Interact / Jump Inputs (PlayerVehicleInteraction.captureFrameInput)
 ├── 3. Advance PhysicsManager Fixed Accumulator (60 Hz = 1/60 s, max 4 substeps)
 │      ├── 3a. PlayerVehicleInteraction.stepSubstep(1/60, inputState) (Player or Vehicle controller)
-│      └── 3b. HavokPlugin.executeStep(1/60, physicsEngine.getBodies())
-├── 4. Sync Visual Wheels & Update Active Camera Rig (ThirdPersonCamera or VehicleCamera + VehicleHUD)
-├── 5. Dispatch Telemetry State (Control mode, FPS, frame time, S/D/A bodies, Havok & sim ms, heap, player/vehicle)
+│      ├── 3b. AmbientSimulation.step(1/60, ...) (Traffic, Pedestrians & IntersectionController)
+│      └── 3c. HavokPlugin.executeStep(1/60, physicsEngine.getBodies())
+├── 4. Sync Visual Wheels, Ambient Debug Overlay (`F6`) & Active Camera Rig (`ThirdPersonCamera` or `VehicleCamera`)
+├── 5. Dispatch Telemetry State (Control mode, FPS, frame time, S/D/A bodies, Havok & AI ms, heap, player/vehicle)
 └── 6. Render Babylon.js Scene (scene.render() with scene.physicsEnabled = false)
 ```
 
@@ -243,10 +244,10 @@ graph TD
 
 ### Collision Filtering Layers (`src/physics/CollisionLayers.ts`):
 - `world (1 / 0x0001)`: Static environment colliders (`WORLD_MASK = player | dynamic | vehicle | npc | camera`).
-- `player (2 / 0x0002)`: Player capsule (`PLAYER_MASK = world | dynamic | vehicle`). Never collides with self or camera.
-- `dynamic (4 / 0x0004)`: Dynamic interactive props (`DYNAMIC_MASK = world | player | dynamic | vehicle`).
-- `vehicle (8 / 0x0008)`: Drivable vehicle chassis (`VEHICLE_MASK = world | dynamic | player | vehicle`; suspension rays probe `VEHICLE_SUSPENSION_MASK = world | dynamic`).
-- `npc (16 / 0x0010)`: Reserved for Phase 6 pedestrian NPCs.
+- `player (2 / 0x0002)`: Player capsule (`PLAYER_MASK = world | dynamic | vehicle | npc`). Never collides with self or camera.
+- `dynamic (4 / 0x0004)`: Dynamic interactive props (`DYNAMIC_MASK = world | player | dynamic | vehicle | npc`).
+- `vehicle (8 / 0x0008)`: Player raycast chassis (`VEHICLE_MASK = world | dynamic | player | vehicle | npc`; suspension rays probe `VEHICLE_SUSPENSION_MASK = world | dynamic`). Pooled ambient cars use `AMBIENT_TRAFFIC_MASK = player | dynamic | vehicle | npc` on `PhysicsMotionType.ANIMATED`.
+- `npc (16 / 0x0010)`: Pedestrian NPC `ANIMATED` capsule proxies (`NPC_MASK = player | vehicle | dynamic`).
 - `trigger (32 / 0x0020)`: Reserved for future interaction/mission triggers.
 - `camera (64 / 0x0040)`: Volumetric camera probe (`CAMERA_MASK = world`).
 

@@ -211,3 +211,19 @@
   - Havok `HP_Body_SetMassProperties` multiplies `inertia` by `mass`; unit-mass inertia values prevent 1,200× rotational sluggishness and must be respected for all future dynamic vehicles.
   - Roadside streetlamp poles, trees, and planters now collide solidly with both the player and vehicles; decorative benches, bins, signs, and awnings remain non-collidable until needed.
   - Suspension rays add 4 raycasts + impulse calculations (`~0.10–0.40 ms` CPU time alongside Havok step) per vehicle, giving clear headroom for Phase 6 pooled ambient traffic (~10–12 vehicles).
+
+---
+
+### ADR-013: Pooled Kinematic Ambient Traffic, Sidewalk Pedestrians & Crosswalk Right-of-Way Coordination (Phase 6)
+
+- **Date:** 2026-12-03
+- **Status:** `[VERIFIED]` / Accepted (Desktop Verified; Physical Mobile `[UNVERIFIED]`)
+- **Context:** Phase 6 needed living right-hand street traffic and sidewalk pedestrians inside the compact 1-block district on the 2-core Intel Core i3-1005G1 target hardware without multiplying 4-wheel dynamic Havok suspension cost or triggering GC frame spikes.
+- **Options Considered:**
+  1. *Full Dynamic 4-Wheel Suspension per Ambient Car + Unpooled Spawn/Dispose:* Running 10–12 full raycast-suspension dynamic bodies continuously (~48 extra raycasts/substep plus dynamic impulse jitter) and allocating/disposing meshes/bodies per spawn.
+  2. *Pooled Kinematic Waypoint Traffic + Pooled Kinematic Capsule Pedestrians:* Keep full 4-wheel Havok raycast suspension strictly for the player vehicle; pre-allocate fixed Havok `ANIMATED` (`PhysicsPrestepType.ACTION`) pools (`12` traffic sedans, `24` pedestrians) driven by directed right-hand road (`38` nodes) and sidewalk (`24` nodes + `3` crosswalks) graphs, central `IntersectionController`, geometric corridor spacing + staggered Havok raycasts (`2` agents/substep), and deterministic seedable recycling.
+- **Decision:** Adopt pre-allocated pooled `ANIMATED` kinematic simulation (`src/navigation/`, `src/traffic/`, `src/pedestrians/`, `src/simulation/AmbientSimulation.ts`) with `AMBIENT_TRAFFIC_MASK` / `NPC_MASK` collision proxies so the player and player vehicle physically collide with NPCs and traffic while static-world clearance is enforced by graph/footprint navigation.
+- **Consequences:**
+  - Pre-allocating the 36 pooled `ANIMATED` Havok bodies (`12` traffic + `24` peds) stabilizes runtime body counts at `52 static / 10 dynamic / 37 animated` (`36` when driving) with zero runtime body/mesh allocations during gameplay recycles (`0.20–0.30 ms` combined AI CPU step at `10` cars / `20` peds).
+  - Compact single-block lane length constrains safe simultaneous vehicle population; `default (5/10)` and `benchmark (10/20)` enforce `3.6m` cross-lane / `7.5m` same-lane spawn clearances, avoiding opposing-lane overlaps.
+  - NPC vehicles and pedestrians do not self-destruct or react with ragdoll physics yet (deferred cleanly to future combat/chaos phases).

@@ -26,6 +26,11 @@ export class GamepadInput implements IInputDevice {
   private _sprint = false;
   private _jump = false;
   private _interact = false;
+  private _interactVehicle = false;
+  private _throttle = 0;
+  private _brake = 0;
+  private _steer = 0;
+  private _handbrake = false;
 
   private readonly _onGamepadConnected: (e: GamepadEvent) => void;
   private readonly _onGamepadDisconnected: (e: GamepadEvent) => void;
@@ -78,6 +83,26 @@ export class GamepadInput implements IInputDevice {
 
   public get interact(): boolean {
     return this._interact;
+  }
+
+  public get interactVehicle(): boolean {
+    return this._interactVehicle;
+  }
+
+  public get throttle(): number {
+    return this._throttle;
+  }
+
+  public get brake(): number {
+    return this._brake;
+  }
+
+  public get steer(): number {
+    return this._steer;
+  }
+
+  public get handbrake(): boolean {
+    return this._handbrake;
   }
 
   public get isConnected(): boolean {
@@ -135,12 +160,22 @@ export class GamepadInput implements IInputDevice {
 
     // Standard Buttons
     const buttons = gamepad.buttons;
-    // Button 0 (A / Cross): Jump
+    // Button 0 (A / Cross): Jump on foot / Handbrake in vehicle
     this._jump = Boolean(buttons[0]?.pressed);
-    // Button 4 (L1) / Button 10 (L3) / Button 6 (L2): Sprint
+    this._handbrake = Boolean(buttons[0]?.pressed || buttons[1]?.pressed);
+    // Button 4 (L1) / Button 10 (L3) / Button 6 (L2): Sprint on foot
     this._sprint = Boolean(buttons[4]?.pressed || buttons[10]?.pressed || (buttons[6]?.value ?? 0) > 0.5);
-    // Button 1 (B / Circle) / Button 2 (X / Square): Interact
+    // Button 1 (B / Circle) / Button 2 (X / Square): General Interact
     this._interact = Boolean(buttons[1]?.pressed || buttons[2]?.pressed);
+    // Button 3 (Y / Triangle): Vehicle Enter / Exit
+    this._interactVehicle = Boolean(buttons[3]?.pressed);
+
+    // Independent Driving Axes: Left stick steer, RT throttle (button 7), LT brake (button 6)
+    this._steer = this._moveX;
+    const rt = buttons[7]?.value ?? 0;
+    const lt = buttons[6]?.value ?? 0;
+    this._throttle = rt > 0.05 ? rt : 0;
+    this._brake = lt > 0.05 ? lt : 0;
   }
 
   public reset(): void {
@@ -151,6 +186,11 @@ export class GamepadInput implements IInputDevice {
     this._sprint = false;
     this._jump = false;
     this._interact = false;
+    this._interactVehicle = false;
+    this._throttle = 0;
+    this._brake = 0;
+    this._steer = 0;
+    this._handbrake = false;
   }
 
   public dispose(): void {

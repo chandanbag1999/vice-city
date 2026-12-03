@@ -1,5 +1,6 @@
 import { IInputDevice } from "./InputTypes";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
+import { ControlMode } from "../gameplay/ControlMode";
 
 /**
  * Adapts VirtualJoystick touch controls into the standard IInputDevice pipeline.
@@ -9,6 +10,10 @@ export class TouchInput implements IInputDevice {
 
   constructor(parentContainer: HTMLElement) {
     this._joystick = new VirtualJoystick(parentContainer);
+  }
+
+  public get joystick(): VirtualJoystick {
+    return this._joystick;
   }
 
   public get moveX(): number {
@@ -37,6 +42,34 @@ export class TouchInput implements IInputDevice {
 
   public get interact(): boolean {
     return this._joystick.interact;
+  }
+
+  public get interactVehicle(): boolean {
+    return this._joystick.interactVehicle;
+  }
+
+  public get throttle(): number {
+    return this._joystick.throttle;
+  }
+
+  public get brake(): number {
+    return this._joystick.brake;
+  }
+
+  public get steer(): number {
+    return this._joystick.steer;
+  }
+
+  public get handbrake(): boolean {
+    return this._joystick.handbrake;
+  }
+
+  public setControlMode(mode: ControlMode): void {
+    this._joystick.setControlMode(mode);
+  }
+
+  public setVehiclePromptVisible(visible: boolean): void {
+    this._joystick.setVehiclePromptVisible(visible);
   }
 
   public update(_deltaTime: number): void {

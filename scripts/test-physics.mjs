@@ -316,13 +316,16 @@ async function runBackendSuite(fallback, cdpPort) {
       step(60, { ...idle, moveX: -Math.SQRT1_2, moveY: Math.SQRT1_2 });
       assert("wall sliding", g.player.position.x > -8.38 && g.player.position.z > slideStartZ + 3.0, { x: g.player.position.x, dz: g.player.position.z - slideStartZ });
 
-      // 7. Curb traversal (orthogonal and diagonal)
-      spawn(3, 0.2, -16);
+      // 7. Curb traversal (orthogonal and diagonal) & roadside prop collider
+      spawn(3, 0.2, -17);
       step(50, { ...idle, moveX: 1 });
       assert("curb traversal", g.player.position.x > 5 && g.player.position.y > 0.17, g.player.position.asArray());
       spawn(3, 0.2, -18);
       step(65, { ...idle, moveX: Math.SQRT1_2, moveY: Math.SQRT1_2 });
       assert("diagonal curb traversal", g.player.position.x > 5 && g.player.position.y > 0.17, g.player.position.asArray());
+      spawn(3, 0.2, -16);
+      step(50, { ...idle, moveX: 1 });
+      assert("roadside lamp post collider", g.player.position.x < 4.55 && g.player.position.x > 4.0, g.player.position.asArray());
 
       // 8. 30-degree slope traversal & sustained grounded state
       spawn(18.5, 0.2, 8);

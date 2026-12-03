@@ -218,6 +218,10 @@ export class PlayerCharacter {
     return this._visualNode;
   }
 
+  public setVisible(visible: boolean): void {
+    this._rootNode.setEnabled(visible);
+  }
+
   /**
    * Updates lightweight procedural limb oscillations based on movement state and speed.
    */

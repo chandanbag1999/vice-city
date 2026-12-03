@@ -2,17 +2,17 @@ import { InputState } from "./InputTypes";
 import { KeyboardMouseInput } from "./KeyboardMouseInput";
 import { GamepadInput } from "./GamepadInput";
 import { TouchInput } from "./TouchInput";
+import { ControlMode } from "../gameplay/ControlMode";
 
 /**
  * Unified Input Service aggregating Keyboard/Mouse, Gamepad, and Touch devices.
- * Normalizes directional movement and camera rotation into a consistent, non-allocating schema.
+ * Normalizes on-foot movement vectors while keeping driving throttle and steering independent.
  */
 export class InputService {
   private readonly _keyboardMouse: KeyboardMouseInput;
   private readonly _gamepad: GamepadInput;
   private readonly _touch: TouchInput;
 
-  // Single pre-allocated state object to eliminate per-frame GC allocations
   private readonly _state: InputState = {
     moveX: 0,
     moveY: 0,
@@ -21,6 +21,11 @@ export class InputService {
     sprint: false,
     jump: false,
     interact: false,
+    interactVehicle: false,
+    throttle: 0,
+    brake: 0,
+    steer: 0,
+    handbrake: false,
   };
 
   constructor(canvas: HTMLCanvasElement, appContainer: HTMLElement) {
@@ -45,21 +50,25 @@ export class InputService {
     return this._touch;
   }
 
+  public setControlMode(mode: ControlMode): void {
+    this._touch.setControlMode(mode);
+  }
+
+  public setVehiclePromptVisible(visible: boolean): void {
+    this._touch.setVehiclePromptVisible(visible);
+  }
+
   public update(deltaTime: number): void {
-    // 1. Update all underlying devices
     this._keyboardMouse.update(deltaTime);
     this._gamepad.update(deltaTime);
 
-
-    // 2. Aggregate movement axes
+    // 1. On-foot movement axes with diagonal normalization (|v| <= 1.0)
     let rawX = this._keyboardMouse.moveX + this._gamepad.moveX + this._touch.moveX;
     let rawY = this._keyboardMouse.moveY + this._gamepad.moveY + this._touch.moveY;
 
-    // Clamp individual axes to [-1, 1]
     rawX = Math.max(-1, Math.min(1, rawX));
     rawY = Math.max(-1, Math.min(1, rawY));
 
-    // Normalize diagonal magnitude so diagonal movement is never faster than orthogonal movement
     const magnitude = Math.hypot(rawX, rawY);
     if (magnitude > 1.0) {
       rawX /= magnitude;
@@ -69,18 +78,38 @@ export class InputService {
     this._state.moveX = rawX;
     this._state.moveY = rawY;
 
-    // 3. Aggregate look rotation deltas
+    // 2. Look rotation deltas (read touch look before TouchInput.update clears accumulators)
     this._state.lookX = this._keyboardMouse.lookX + this._gamepad.lookX + this._touch.lookX;
     this._state.lookY = this._keyboardMouse.lookY + this._gamepad.lookY + this._touch.lookY;
 
-    this._touch.update(deltaTime);
+    // 3. Independent driving axes (never diagonally normalized together)
+    this._state.throttle = Math.max(
+      0,
+      Math.min(1, this._keyboardMouse.throttle + this._gamepad.throttle + this._touch.throttle)
+    );
+    this._state.brake = Math.max(
+      0,
+      Math.min(1, this._keyboardMouse.brake + this._gamepad.brake + this._touch.brake)
+    );
+    this._state.steer = Math.max(
+      -1,
+      Math.min(1, this._keyboardMouse.steer + this._gamepad.steer + this._touch.steer)
+    );
 
-    // 4. Aggregate action triggers
+    // 4. Discrete actions
     this._state.sprint =
       this._keyboardMouse.sprint || this._gamepad.sprint || this._touch.sprint;
     this._state.jump = this._keyboardMouse.jump || this._gamepad.jump || this._touch.jump;
     this._state.interact =
       this._keyboardMouse.interact || this._gamepad.interact || this._touch.interact;
+    this._state.interactVehicle =
+      this._keyboardMouse.interactVehicle ||
+      this._gamepad.interactVehicle ||
+      this._touch.interactVehicle;
+    this._state.handbrake =
+      this._keyboardMouse.handbrake || this._gamepad.handbrake || this._touch.handbrake;
+
+    this._touch.update(deltaTime);
   }
 
   public reset(): void {
@@ -94,6 +123,11 @@ export class InputService {
     this._state.sprint = false;
     this._state.jump = false;
     this._state.interact = false;
+    this._state.interactVehicle = false;
+    this._state.throttle = 0;
+    this._state.brake = 0;
+    this._state.steer = 0;
+    this._state.handbrake = false;
   }
 
   public dispose(): void {

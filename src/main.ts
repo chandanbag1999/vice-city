@@ -54,7 +54,10 @@ async function bootstrap(): Promise<void> {
   let telemetry: Telemetry | null = null;
   let disposed = false;
   let suspended = document.hidden;
-  const resize = (): void => { engine?.resize(); };
+
+  const resize = (): void => {
+    engine?.resize();
+  };
   const visibility = (): void => {
     suspended = document.hidden;
     city?.input.reset();
@@ -71,31 +74,79 @@ async function bootstrap(): Promise<void> {
     city?.dispose();
     engine?.dispose();
   };
+
   try {
-    const result = await EngineFactory.create(canvas, { antialias: true, powerPreference: "high-performance" });
+    const result = await EngineFactory.create(canvas, {
+      antialias: true,
+      powerPreference: "high-performance",
+    });
     engine = result.engine;
     city = await createCityScene(engine, canvas, appContainer);
-    if (telemetryContainer) telemetry = new Telemetry(telemetryContainer, engine, city.scene, result.backend, canvas);
+    if (telemetryContainer) {
+      telemetry = new Telemetry(telemetryContainer, engine, city.scene, result.backend, canvas);
+    }
+
     const current = city;
-    const stepPlayer = (dt: number): void => current.player.update(dt, current.input.getState(), current.camera.yaw);
-    engine.onContextLostObservable.add(() => { suspended = true; current.input.reset(); current.physics.suspend(); telemetry?.setStatus("Context Lost"); });
-    engine.onContextRestoredObservable.add(() => { suspended = document.hidden; current.physics.suspend(); telemetry?.setStatus("Running"); });
+    const stepSimulation = (dt: number): void => {
+      current.interaction.stepSubstep(dt, current.input.getState() as Parameters<typeof current.interaction.stepSubstep>[1]);
+    };
+
+    engine.onContextLostObservable.add(() => {
+      suspended = true;
+      current.input.reset();
+      current.physics.suspend();
+      telemetry?.setStatus("Context Lost");
+    });
+    engine.onContextRestoredObservable.add(() => {
+      suspended = document.hidden;
+      current.physics.suspend();
+      telemetry?.setStatus("Running");
+    });
+
     engine.runRenderLoop(() => {
       if (!engine || suspended || disposed) return;
       const dt = engine.getDeltaTime() / 1000;
+
       current.input.update(Math.min(dt, 0.1));
-      current.physics.advance(dt, stepPlayer);
-      current.camera.update(dt, current.player.position, current.input.getState());
-      const state = current.player.getRuntimeState();
+      const inputState = current.input.getState();
+      current.interaction.captureFrameInput(inputState);
+
+      current.physics.advance(dt, stepSimulation);
+
+      current.interaction.updateVisualsAndCamera(dt, inputState);
+
+      const playerState = current.player.getRuntimeState();
+      const vehicleState = current.vehicles.runtimeState;
       const bodyCounts = current.physics.getBodyCounts();
-      telemetry?.updatePlayer(state.state, state.speed, current.player.position.x, current.player.position.y, current.player.position.z);
-      telemetry?.updatePhysics(bodyCounts.staticCount, bodyCounts.dynamicCount, current.physics.stepMilliseconds);
+
+      telemetry?.updatePlayer(
+        playerState.state,
+        playerState.speed,
+        current.player.position.x,
+        current.player.position.y,
+        current.player.position.z
+      );
+      telemetry?.updateVehicle(
+        current.interaction.mode,
+        vehicleState.speedKmh,
+        vehicleState.groundedWheels
+      );
+      telemetry?.updatePhysics(
+        bodyCounts.staticCount,
+        bodyCounts.dynamicCount,
+        bodyCounts.animatedCount,
+        current.physics.stepMilliseconds,
+        vehicleState.controllerUpdateMs,
+        current.physics.totalSubstepMilliseconds
+      );
+
       current.scene.render();
     });
+
     window.addEventListener("resize", resize);
     window.addEventListener("beforeunload", cleanup);
     document.addEventListener("visibilitychange", visibility);
-    // Explicit opt-in diagnostics for numerical browser regressions.
+
     if (new URLSearchParams(location.search).has("test")) {
       const recreateScene = async () => createCityScene(engine!, canvas, appContainer);
       Object.assign(window, { __game: { ...current, backend: result.backend, cleanup, recreateScene } });
@@ -106,5 +157,4 @@ async function bootstrap(): Promise<void> {
   }
 }
 
-// Start application bootstrap
 void bootstrap();

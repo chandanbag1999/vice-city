@@ -28,6 +28,11 @@ export class KeyboardMouseInput implements IInputDevice {
   private _sprint = false;
   private _jump = false;
   private _interact = false;
+  private _interactVehicle = false;
+  private _throttle = 0;
+  private _brake = 0;
+  private _steer = 0;
+  private _handbrake = false;
   private _isPointerLocked = false;
   private _isMouseDown = false;
 
@@ -156,6 +161,26 @@ export class KeyboardMouseInput implements IInputDevice {
     return this._interact;
   }
 
+  public get interactVehicle(): boolean {
+    return this._interactVehicle;
+  }
+
+  public get throttle(): number {
+    return this._throttle;
+  }
+
+  public get brake(): number {
+    return this._brake;
+  }
+
+  public get steer(): number {
+    return this._steer;
+  }
+
+  public get handbrake(): boolean {
+    return this._handbrake;
+  }
+
   public get isPointerLocked(): boolean {
     return this._isPointerLocked;
   }
@@ -175,10 +200,17 @@ export class KeyboardMouseInput implements IInputDevice {
     this._moveX = rawX;
     this._moveY = rawY;
 
+    // Independent driving axes (never normalized together so throttle + steer both reach 1.0)
+    this._throttle = this._keysDown.has("KeyW") || this._keysDown.has("ArrowUp") ? 1 : 0;
+    this._brake = this._keysDown.has("KeyS") || this._keysDown.has("ArrowDown") ? 1 : 0;
+    this._steer = rawX;
+
     // Action modifiers
     this._sprint = this._keysDown.has("ShiftLeft") || this._keysDown.has("ShiftRight");
     this._jump = this._keysDown.has("Space");
+    this._handbrake = this._keysDown.has("Space");
     this._interact = this._keysDown.has("KeyE");
+    this._interactVehicle = this._keysDown.has("KeyF");
 
     // Camera look deltas
     this._lookX = this._accumulatedDeltaX * this._config.sensitivityX;
@@ -200,6 +232,11 @@ export class KeyboardMouseInput implements IInputDevice {
     this._sprint = false;
     this._jump = false;
     this._interact = false;
+    this._interactVehicle = false;
+    this._throttle = 0;
+    this._brake = 0;
+    this._steer = 0;
+    this._handbrake = false;
     this._isMouseDown = false;
   }
 

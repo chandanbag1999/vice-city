@@ -34,10 +34,18 @@ export class Telemetry {
   private _playerPosY = 0;
   private _playerPosZ = 0;
 
+  // Runtime vehicle & control mode telemetry
+  private _controlMode = "ON_FOOT";
+  private _vehicleSpeedKmh = 0;
+  private _groundedWheels = 0;
+
   // Runtime physics telemetry
   private _physicsStaticBodies = 0;
   private _physicsDynamicBodies = 0;
+  private _physicsAnimatedBodies = 0;
   private _physicsStepMs = 0;
+  private _vehicleUpdateMs = 0;
+  private _totalSubstepMs = 0;
 
   constructor(
     container: HTMLElement,
@@ -72,6 +80,10 @@ export class Telemetry {
         <span class="telemetry-value" id="telemStatus">Initializing</span>
       </div>
       <div class="telemetry-row">
+        <span class="telemetry-label">Control Mode:</span>
+        <span class="telemetry-value" id="telemControlMode">ON_FOOT</span>
+      </div>
+      <div class="telemetry-row">
         <span class="telemetry-label">FPS (Instant / 60-Avg):</span>
         <span class="telemetry-value" id="telemFpsSummary">--</span>
       </div>
@@ -96,16 +108,24 @@ export class Telemetry {
         <span class="telemetry-value" id="telemDrawCalls">--</span>
       </div>
       <div class="telemetry-row">
-        <span class="telemetry-label">Physics Bodies (S / D):</span>
+        <span class="telemetry-label">Bodies (S / D / A):</span>
         <span class="telemetry-value" id="telemPhysicsBodies">--</span>
       </div>
       <div class="telemetry-row">
-        <span class="telemetry-label">Physics Step:</span>
+        <span class="telemetry-label">Physics Step (Havok):</span>
         <span class="telemetry-value" id="telemPhysicsStep">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Sim (Veh / Step):</span>
+        <span class="telemetry-value" id="telemSimTiming">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">JS Heap:</span>
         <span class="telemetry-value" id="telemJsHeap">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Vehicle Speed / Wh:</span>
+        <span class="telemetry-value" id="telemVehicle">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">Player State:</span>
@@ -155,6 +175,7 @@ export class Telemetry {
 
   private startUpdating(intervalMs: number): void {
     const statusEl = document.getElementById("telemStatus");
+    const controlModeEl = document.getElementById("telemControlMode");
     const fpsSummaryEl = document.getElementById("telemFpsSummary");
     const fpsCurrentEl = document.getElementById("telemFpsCurrent");
     const fpsAvgEl = document.getElementById("telemFpsAvg");
@@ -163,7 +184,9 @@ export class Telemetry {
     const drawCallsEl = document.getElementById("telemDrawCalls");
     const physicsBodiesEl = document.getElementById("telemPhysicsBodies");
     const physicsStepEl = document.getElementById("telemPhysicsStep");
+    const simTimingEl = document.getElementById("telemSimTiming");
     const jsHeapEl = document.getElementById("telemJsHeap");
+    const vehicleEl = document.getElementById("telemVehicle");
     const resolutionEl = document.getElementById("telemResolution");
     const dprEl = document.getElementById("telemDpr");
     const playerStateEl = document.getElementById("telemPlayerState");
@@ -187,7 +210,6 @@ export class Telemetry {
         }
       }
 
-      // Babylon WebGPUEngine/Engine does not expose a public scalar drawCalls property; display honest label
       const engineAny = this._engine as unknown as { drawCalls?: number };
       const drawCallsValue = typeof engineAny.drawCalls === "number" ? engineAny.drawCalls : "N/A";
 
@@ -205,6 +227,7 @@ export class Telemetry {
       const avgFpsRounded = Math.round(Number.isFinite(avgFps) ? avgFps : 0);
 
       if (statusEl) statusEl.textContent = this._status;
+      if (controlModeEl) controlModeEl.textContent = this._controlMode;
       if (fpsSummaryEl) fpsSummaryEl.textContent = `${instFpsRounded} / ${avgFpsRounded}`;
       if (fpsCurrentEl) fpsCurrentEl.textContent = instFpsRounded.toString();
       if (fpsAvgEl) fpsAvgEl.textContent = avgFpsRounded.toString();
@@ -217,10 +240,16 @@ export class Telemetry {
       if (meshesEl) meshesEl.textContent = this._scene.getActiveMeshes().length.toString();
       if (drawCallsEl) drawCallsEl.textContent = drawCallsValue.toString();
       if (physicsBodiesEl) {
-        physicsBodiesEl.textContent = `${this._physicsStaticBodies} / ${this._physicsDynamicBodies}`;
+        physicsBodiesEl.textContent = `${this._physicsStaticBodies} / ${this._physicsDynamicBodies} / ${this._physicsAnimatedBodies}`;
       }
       if (physicsStepEl) physicsStepEl.textContent = `${this._physicsStepMs.toFixed(2)} ms`;
+      if (simTimingEl) {
+        simTimingEl.textContent = `${this._vehicleUpdateMs.toFixed(2)} / ${this._totalSubstepMs.toFixed(2)} ms`;
+      }
       if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
+      if (vehicleEl) {
+        vehicleEl.textContent = `${this._vehicleSpeedKmh.toFixed(1)} km/h | ${this._groundedWheels}/4`;
+      }
       if (resolutionEl) resolutionEl.textContent = `${this._canvas.width}×${this._canvas.height}`;
       if (dprEl) dprEl.textContent = window.devicePixelRatio.toFixed(2);
       if (playerStateEl) playerStateEl.textContent = this._playerState;
@@ -239,10 +268,26 @@ export class Telemetry {
     this._playerPosZ = z;
   }
 
-  public updatePhysics(staticCount: number, dynamicCount: number, stepMs: number): void {
+  public updateVehicle(mode: string, speedKmh: number, groundedWheels: number): void {
+    this._controlMode = mode;
+    this._vehicleSpeedKmh = speedKmh;
+    this._groundedWheels = groundedWheels;
+  }
+
+  public updatePhysics(
+    staticCount: number,
+    dynamicCount: number,
+    animatedCount: number,
+    havokStepMs: number,
+    vehicleUpdateMs: number,
+    totalSubstepMs: number
+  ): void {
     this._physicsStaticBodies = staticCount;
     this._physicsDynamicBodies = dynamicCount;
-    this._physicsStepMs = stepMs;
+    this._physicsAnimatedBodies = animatedCount;
+    this._physicsStepMs = havokStepMs;
+    this._vehicleUpdateMs = vehicleUpdateMs;
+    this._totalSubstepMs = totalSubstepMs;
   }
 
   public setStatus(status: string): void {

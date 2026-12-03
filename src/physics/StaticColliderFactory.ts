@@ -36,7 +36,25 @@ export class StaticColliderFactory {
     mesh.getWorldMatrix().decompose(scale, rotation);
     size.multiplyInPlace(scale);
 
-    const node = new TransformNode(`collider_${mesh.name}`, this.scene);
+    this.createBoxCollider(`collider_${mesh.name}`, position, rotation, size);
+  }
+
+  /**
+   * Registers a simplified static box collider directly from world-space placement parameters
+   * (used for thin-instanced solid obstacles like tree planters, lamp posts, and roadside planters).
+   */
+  registerBox(name: string, position: Vector3, size: Vector3, rotationY = 0): void {
+    const rotation = Quaternion.RotationYawPitchRoll(rotationY, 0, 0);
+    this.createBoxCollider(`collider_${name}`, position, rotation, size);
+  }
+
+  private createBoxCollider(
+    nodeName: string,
+    position: Vector3,
+    rotation: Quaternion,
+    size: Vector3
+  ): void {
+    const node = new TransformNode(nodeName, this.scene);
     node.position.copyFrom(position);
     node.rotationQuaternion = rotation;
 

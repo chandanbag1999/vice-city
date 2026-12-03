@@ -11,7 +11,8 @@
     "test:browser": "node scripts/test-cdp.mjs",
     "test:cdp": "node scripts/test-cdp.mjs",
     "test:sustained": "node scripts/test-sustained.mjs",
-    "test:physics": "node scripts/test-physics.mjs"
+    "test:physics": "node scripts/test-physics.mjs",
+    "test:vehicle": "node scripts/test-vehicle.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.35.0",

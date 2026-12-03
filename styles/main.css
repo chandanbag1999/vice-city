@@ -254,5 +254,101 @@ html, body {
 }
 
 
-.physics-controls { position: absolute; right: 8px; top: 8px; z-index: 30; font: 11px monospace; background: #0f172acc; padding: 6px; max-width: 280px; }
-.physics-controls button { padding: 6px; margin: 2px; color: white; background: #26364f; border: 1px solid #64748b; }
+.physics-controls { position: absolute; right: 8px; top: 8px; z-index: 30; font: 11px monospace; background: #0f172acc; padding: 6px; max-width: 300px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.25); }
+.physics-controls button { padding: 5px 7px; margin: 2px; color: white; background: #26364f; border: 1px solid #64748b; border-radius: 4px; cursor: pointer; }
+.physics-controls button:hover { background: #334a6b; }
+
+/* Mobile Driving Controls */
+.touch-driving-left {
+  position: absolute;
+  bottom: 24px;
+  left: 24px;
+  display: flex;
+  gap: 14px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-driving-buttons {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 196px;
+}
+
+.touch-btn-drive,
+.touch-btn-exit {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.touch-btn-gas.active {
+  background: #22c55e;
+  border-color: #22c55e;
+  color: #090d16;
+}
+
+.touch-btn-brake.active,
+.touch-btn-handbrake.active {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+/* Vehicle HUD & Prompts */
+.vehicle-hud {
+  position: absolute;
+  bottom: 18px;
+  right: 18px;
+  z-index: 15;
+  display: none;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f8fafc;
+  pointer-events: none;
+  user-select: none;
+  min-width: 175px;
+}
+
+.vehicle-hud-speed {
+  font-size: 22px;
+  font-weight: 700;
+  color: #38bdf8;
+  line-height: 1.1;
+}
+
+.vehicle-hud-meta {
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-top: 3px;
+}
+
+.vehicle-hud-hint {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 4px;
+}
+
+.vehicle-prompt {
+  position: absolute;
+  bottom: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: none;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f8fafc;
+  pointer-events: none;
+  user-select: none;
+}

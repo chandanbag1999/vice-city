@@ -132,17 +132,23 @@ flowchart TD
 ---
 
 ### Phase 5: Drivable Vehicle Simulation
-- **Status:** `[NOT_STARTED]`
+- **Status:** `[VERIFIED]` (Desktop WebGPU/WebGL 2, 1280x720 & 762x428 viewports, simulated touch, and 600s sustained soak verified; physical mobile device testing `[UNVERIFIED]`)
 - **Objective:** Implement a responsive, drivable 3D vehicle utilizing raycast suspension physics, steering mechanics, and enter/exit state transitions.
 - **Prerequisites:** Phase 4 physics integration.
-- **Expected Deliverables:**
-  - Vehicle entity with chassis rigid body and 4 raycast wheel suspension springs.
-  - Driving mechanics: throttle acceleration, reverse, steering, and handbrake braking.
-  - Contextual vehicle enter/exit trigger system (`F` key / touch button).
-  - Vehicle third-person camera mode with velocity-dependent FOV expansion.
-- **Technical Risks:** Physics instability (jittering, launching into air on collision) with discrete raycasts.
-- **Verification Method:** Test vehicle driving across road surfaces, taking 90° corners, hitting curbs, and smooth entry/exit transitions.
-- **Completion Criteria:** Vehicle drives stably at high speed, collides with obstacles realistically, and transfers control seamlessly between foot and vehicle.
+- **Completed Deliverables:**
+  - `src/vehicles/` (`VehicleConfig.ts`, `VehicleTypes.ts`, `VehicleModel.ts`, `VehicleEntity.ts`, `RaycastSuspension.ts`, `VehicleController.ts`, `VehicleManager.ts`): Single compound-box (`lower` + `cabin`) dynamic chassis (`1,200 kg`, Havok unit-mass inertia `(1.52, 1.74, 0.58)`), original retro procedural coupe visuals, and 4-wheel raycast spring-damper suspension calibrated to world gravity `-14.0 m/s²` (`32,500 N/m` stiffness, `3,800 N·s/m` damping).
+  - Driving dynamics: Throttle acceleration (to `20 m/s` / `72 km/h`), service braking, reverse, handbrake braking/turn stability, speed-tapered steering, traction-circle-bounded tire impulses, curb climbing, and obstacle collisions.
+  - `src/environment/props/PropFactory.ts` & `src/physics/StaticColliderFactory.ts`: Added 30 static box colliders for major roadside props (`STREET_LAMP_INSTANCES`, `TREE_INSTANCES`, `PLANTER_INSTANCES`); total static colliders `52`.
+  - `src/gameplay/ControlMode.ts` & `PlayerVehicleInteraction.ts`: Edge-triggered entry/exit (`F` / Gamepad `Y` / Touch `DRIVE`/`EXIT`), full capsule disposal on entry (`animatedCount -> 0`), walkable-ground + 4-offset `PhysicsShapeCapsule` `shapeProximity` sweep on exit (`<= 2.5 m/s`), and speed/blocked banners.
+  - `src/camera/VehicleCamera.ts` & `src/ui/VehicleHUD.ts`: Speed-adaptive follow camera sharing `CameraProbe`, `km/h` speedometer, `D`/`N`/`R`/`HBK` gear, `4/4` wheel status, and mode-aware mobile driving controls in `VirtualJoystick.ts` + `PhysicsDebug.ts` (`F4` suspension rays, contact points, COM marker).
+- **Technical Risks & Mitigations:** Calibrated Havok `MassProperties.inertia` per unit mass (`1 kg`) per `@babylonjs/havok` spec, preventing 1,200× rotational sluggishness; isolated prop/ramp corridors verified cleanly. Un-instanced `PhysicsDebug` / 50-box spawn and main chunk size (`1,816.14 kB`) remain tracked for later optimization; physical mobile hardware remains `[UNVERIFIED]`.
+- **Verification Results:**
+  - `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`: 0 errors (`1,816.14 kB` JS main chunk, `456.64 kB` gzip; `HavokPhysics-BqNY-4N9.wasm` `2,094.56 kB`).
+  - `pnpm run test:browser`: Passed on WebGPU and WebGL 2 (`60/60 FPS`, `52 / 10 / 1`).
+  - `pnpm run test:physics`: Passed on both backends (31 assertions each including roadside lamp post collider).
+  - `pnpm run test:vehicle`: Passed (`75` assertions on WebGPU, `75` on WebGL 2 covering suspension, acceleration, reverse, handbrake, steering, 90° cornering, curbs, building/prop/crate collisions, airborne suspension, exit clearance fallback/refusal, held-`F` edge trigger, mobile driving controls, camera collision/scaling, `KeyR` reset, `F4` debug disposal, and scene recreate parity).
+  - `pnpm run test:sustained`: 60s run (`762x428`) locked `60 FPS` (JS heap `24.0 -> 17.1 MB`, delta `-6.9 MB`) and 600s run (`1280x720`) maintained `59–60 FPS` across 120 samples (`0.00–0.40 ms` physics step, JS heap `24.1 -> 18.9 MB`, delta `-5.2 MB`).
+- **Completion Criteria:** Met for single-vehicle desktop & simulated touch vertical slice; ready for Phase 6 planning upon user review.
 
 ---
 

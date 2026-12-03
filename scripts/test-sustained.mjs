@@ -13,6 +13,7 @@ const CHROME_PATH =
 const PORT = 4173;
 const CDP_PORT = 9225;
 const DURATION_SEC = Math.max(15, parseInt(process.env.SUSTAINED_SECONDS || "60", 10));
+const VIEWPORT = process.env.SUSTAINED_VIEWPORT || "";
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -145,9 +146,18 @@ async function main() {
 
     await client.send("Page.enable");
     await client.send("Runtime.enable");
+    if (VIEWPORT && /^\d+x\d+$/.test(VIEWPORT)) {
+      const [w, h] = VIEWPORT.split("x").map(Number);
+      await client.send("Emulation.setDeviceMetricsOverride", {
+        width: w,
+        height: h,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+    }
 
-    console.log(`Navigating to http://localhost:${PORT}/...`);
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/` });
+    console.log(`Navigating to http://localhost:${PORT}/?test...`);
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
 
     // Wait until game initialization completes and telemetry reaches Running
     let ready = false;
@@ -156,13 +166,14 @@ async function main() {
       const statusRes = await client.send("Runtime.evaluate", {
         expression: `({
           status: document.getElementById('telemStatus')?.textContent ?? '',
+          hasGame: Boolean(window.__game),
           err: document.querySelector('.error-card')?.textContent ?? null
         })`,
         returnByValue: true,
       });
       const v = statusRes.result.value;
       if (v.err) throw new Error(`Fatal error card: ${v.err}`);
-      if (v.status === "Running") {
+      if (v.status === "Running" && v.hasGame) {
         ready = true;
         break;
       }
@@ -173,26 +184,66 @@ async function main() {
     await client.send("Runtime.evaluate", {
       expression: `
         (() => {
-          let step = 0;
-          const canvas = document.getElementById('renderCanvas');
-          if (canvas) {
-            canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
-          }
+          const g = window.__game;
+          // Move player to driver door and enter vehicle
+          const p = g.player.position.clone();
+          p.set(0.75, 0.2, -3.85);
+          g.player.setPosition(p);
+          window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+          setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF', key: 'f', bubbles: true })), 120);
+
+          let tick = 0;
+          const releaseAll = () => {
+            for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
+              window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+            }
+          };
+
           window.__simInterval = setInterval(() => {
-            step++;
-            const forward = (step % 20 < 14);
-            const sprint = (step % 40 > 25);
-            window.dispatchEvent(new KeyboardEvent(forward ? 'keydown' : 'keyup', { code: 'KeyW', key: 'w', bubbles: true }));
-            window.dispatchEvent(new KeyboardEvent(sprint ? 'keydown' : 'keyup', { code: 'ShiftLeft', key: 'Shift', bubbles: true }));
-            window.dispatchEvent(new MouseEvent('mousemove', { movementX: (step % 2 === 0 ? 4 : -3), movementY: 0, bubbles: true }));
+            tick++;
+            const phase = tick % 200; // 20s cycle @ 10 Hz
+            releaseAll();
+            if (phase < 60) {
+              // Drive forward slalom right
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+              if (phase >= 15 && phase < 40) {
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', bubbles: true }));
+              }
+            } else if (phase < 120) {
+              // Drive forward slalom left
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+              if (phase >= 70 && phase < 105) {
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
+              }
+            } else if (phase < 150) {
+              // Handbrake + brake to stop
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
+            } else if (phase === 155) {
+              // Exit vehicle onto street
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', bubbles: true }));
+            } else if (phase >= 160 && phase < 175) {
+              // Brief walk while out of vehicle
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+            } else if (phase === 180) {
+              // Reset pose so player & vehicle stay near avenue corridor and re-enter cleanly
+              g.interaction.resetVehicleAndMode(true);
+              const doorPos = g.player.position.clone();
+              doorPos.set(0.75, 0.2, -3.85);
+              g.player.setPosition(doorPos);
+            } else if (phase === 184) {
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', bubbles: true }));
+            } else {
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+            }
           }, 100);
         })()
       `,
     });
 
-    console.log(`\nStarting ${DURATION_SEC}s sampling (samples every 5 seconds):`);
-    console.log("Time (s) | Inst FPS | Avg FPS | Frame ms   | Phys Step | Bodies | JS Heap (MB) | State  | Status");
-    console.log("---------------------------------------------------------------------------------------------------");
+    console.log(`\nStarting ${DURATION_SEC}s driving & physics sampling (samples every 5 seconds):`);
+    console.log("Time (s) | Inst FPS | Avg FPS | Frame ms   | Phys Step | Bodies     | JS Heap | Mode       | Vehicle");
+    console.log("-----------------------------------------------------------------------------------------------------------");
 
     const samples = [];
     const intervalSec = 5;
@@ -204,14 +255,20 @@ async function main() {
         expression: `
           (() => {
             const memoryMb = performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : 'N/A';
+            const g = window.__game;
+            const vehPos = g?.vehicles?.vehicle?.position;
+            const finite = vehPos ? (Number.isFinite(vehPos.x) && Number.isFinite(vehPos.y) && Number.isFinite(vehPos.z)) : true;
             return {
               status: document.getElementById('telemStatus')?.textContent ?? 'N/A',
+              mode: document.getElementById('telemControlMode')?.textContent ?? 'N/A',
               fpsInstant: document.getElementById('telemFpsCurrent')?.textContent ?? 'N/A',
               fpsAvg: document.getElementById('telemFpsAvg')?.textContent ?? 'N/A',
               frameTime: document.getElementById('telemFrameTime')?.textContent ?? 'N/A',
               physStep: document.getElementById('telemPhysicsStep')?.textContent ?? 'N/A',
               bodies: document.getElementById('telemPhysicsBodies')?.textContent ?? 'N/A',
-              playerState: document.getElementById('telemPlayerState')?.textContent ?? 'N/A',
+              vehicle: document.getElementById('telemVehicle')?.textContent ?? 'N/A',
+              resolution: document.getElementById('telemResolution')?.textContent ?? 'N/A',
+              finite,
               heapMb: memoryMb
             };
           })()
@@ -220,18 +277,20 @@ async function main() {
       });
 
       const s = evalRes.result.value;
+      if (!s.finite) throw new Error(`Non-finite vehicle coordinates at ${elapsed}s`);
       samples.push({ elapsed, ...s });
       console.log(
-        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(8)} | ${String(s.fpsAvg).padStart(7)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(9)} | ${String(s.bodies).padStart(6)} | ${String(s.heapMb).padStart(12)} | ${String(s.playerState).padStart(6)} | ${s.status}`
+        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(8)} | ${String(s.fpsAvg).padStart(7)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(9)} | ${String(s.bodies).padStart(10)} | ${String(s.heapMb).padStart(7)} | ${String(s.mode).padStart(10)} | ${s.vehicle}`
       );
     }
 
     await client.send("Runtime.evaluate", {
       expression: `
         if (window.__simInterval) clearInterval(window.__simInterval);
-        window.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
-        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
-        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ShiftLeft', key: 'Shift', bubbles: true }));
+        for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
+          window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+        }
+        if (window.__game) window.__game.cleanup();
       `,
     });
 

@@ -86,40 +86,42 @@ flowchart LR
 
 ---
 
-## 3. Vehicle Simulation & Physics System (`SYS-VEH`)
+## 3. Vehicle Simulation & Physics System (`SYS-VEH`) `[VERIFIED]`
 
 ### 3.1 Responsibility
-Simulates motor vehicle dynamics: motor torque, wheel steering, braking, weight transfer, raycast suspension spring/dampers, and tire friction.
+Simulates motor vehicle dynamics: longitudinal acceleration, braking, reversing, handbrake, speed-dependent steering, 4-wheel raycast suspension spring/dampers, traction-circle-bounded tire impulses, obstacle collisions, and safe player enter/exit transitions.
 
-### 3.2 Implementation Approach: Raycast Suspension vs 6DoF Rig
-> **Proposed Architectural Hypothesis `[PROPOSED]`:** We prioritize investigating a **Raycast Suspension Model** over a 4-wheel rigid body constraint rig, to be benchmarked on target hardware.
+### 3.2 Implementation Approach: 4-Wheel Raycast Suspension (ADR-012)
+> **Implemented `[VERIFIED]`:** Single compound-box chassis rigid body (`VehicleEntity`, `1,200 kg`, unit-mass inertia `(1.52, 1.74, 0.58)` per Havok `MassProperties` specification) with 4 downward raycasts (`RaycastSuspension` against `VEHICLE_SUSPENSION_MASK`), `VehicleController` tire impulses, `VehicleCamera`, `VehicleHUD`, and `PlayerVehicleInteraction`.
 
 ```mermaid
 graph TD
-    Chassis[Chassis RigidBody: Havok Box Shape] --> Ray1[Wheel Raycast FL]
+    Chassis[Chassis RigidBody: Compound Lower + Cabin Box] --> Ray1[Wheel Raycast FL]
     Chassis --> Ray2[Wheel Raycast FR]
     Chassis --> Ray3[Wheel Raycast RL]
     Chassis --> Ray4[Wheel Raycast RR]
-    Ray1 --> SpringCalc[Calculate Spring Force & Damper]
+    Ray1 --> SpringCalc[Calculate Gravity-Calibrated Spring & Damper]
     Ray2 --> SpringCalc
     Ray3 --> SpringCalc
     Ray4 --> SpringCalc
-    SpringCalc --> ApplyForce[Apply Impulse at Wheel Point to Chassis]
+    SpringCalc --> ApplyForce[Apply Bounded Tire & Support Impulses via Havok]
 ```
 
-### 3.3 Physics Formulas:
-- **Suspension Spring Force:** $F_s = K \cdot (L_{rest} - L_{current}) - D \cdot V_{suspension}$
-  - $K$: Spring stiffness (e.g., 25,000 N/m)
-  - $D$: Damping factor (e.g., 2,500 Ns/m)
-- **Tire Lateral Friction:** Longitudinal force accelerates vehicle; lateral force dampens sideways sliding with a slip curve.
+### 3.3 Physics Formulas & Calibrated Constants (`src/vehicles/VehicleConfig.ts`)
+- **Gravity Calibration:** Configured against actual world gravity $g = -14.0\text{ m/s}^2$ (`DEFAULT_PHYSICS_CONFIG.gravityY`): $1,200\text{ kg} \times 14.0 = 16,800\text{ N}$ total weight ($4,200\text{ N}$ nominal per corner).
+- **Suspension Spring Force:** $F_s = \text{clamp}(K \cdot c - D \cdot V_{\text{susp}}, 0, F_{\max})$
+  - $K = 32,500\text{ N/m}$ (`suspensionStiffness`, $\approx 0.13\text{ m}$ static sag across $0.36\text{ m}$ rest length)
+  - $D = 3,800\text{ N}\cdot\text{s/m}$ (`suspensionDamping`, damping ratio $\approx 0.61$)
+  - $F_{\max} = 25,000\text{ N}$, minimum ground normal $n_y \ge 0.55$, airborne support = $0\text{ N}$
+- **Tire Traction & Steering:** `maxForwardSpeed = 20.0 m/s` (`72 km/h`), `maxReverseSpeed = 8.0 m/s`, `maxDriveForce = 10,200 N`, `serviceBrakeForce = 13,500 N`, `handbrakeForce = 16,000 N`, `tireFrictionMu = 1.65`, speed-tapered steering (`0.50` -> `0.22 rad`).
 
-### 3.4 Vehicle Entry / Exit Lifecycle
-1. **Approach Zone:** When player is within 2.5m of driver door, HUD shows prompt `"Press [F] or Tap to Drive"`.
-2. **Transition:** Player disables character capsule, attaches mesh as hidden or seated in vehicle cabin, and camera shifts to vehicle rig.
-3. **Exit:** Vehicle checks left side clearance with raycast; if clear, unseats character at +1.2m lateral offset and reactivates character controller.
+### 3.4 Vehicle Entry / Exit Lifecycle (`src/gameplay/PlayerVehicleInteraction.ts`)
+1. **Approach Zone:** When on foot within `2.8m` of the driver door (and chassis speed $\le 2.0\text{ m/s}$, upright), `VehicleHUD` displays `"Press [F] or Tap DRIVE to Enter Vehicle"` and mobile mode reveals the contextual `DRIVE` button.
+2. **Entry Transition:** Edge-triggered `interactVehicle` (`F` / Gamepad `Y` / Touch `DRIVE`) removes the player's `PhysicsCharacterController` capsule cleanly from Havok (`animatedCount -> 0`), hides `PlayerCharacter`, swaps input overlay to driving controls, and transfers view smoothly to `VehicleCamera`.
+3. **Exit Validation:** Permitted only at speed $\le 2.5\text{ m/s}$; performs walkable-ground raycast + full player-capsule `shapeProximity` sweep across 4 candidate local offsets (driver left -> passenger right -> rear -> front). Recreates `PhysicsCharacterController` (`animatedCount -> 1`) at clear spot or refuses exit with HUD feedback (`"Slow down to exit"` / `"Exit blocked"`).
 
-### 3.5 Performance Concerns & Mitigations
-- Full 4-wheel rigid body joints with Havok are computationally expensive for 2-core CPUs. Raycast suspension uses only 4 down-ray queries per vehicle, hypothesizing stable scaling to 10+ vehicles at 60 FPS (to be empirically validated in Phase 5).
+### 3.5 Performance Validation
+- Eliminating extra wheel rigid bodies and multi-axis joint constraints keeps CPU step times flat (`0.10–0.40 ms` per step with 1 active car and 9 dynamic props) and establishes a lightweight base for Phase 6 pooled traffic.
 
 ---
 
@@ -247,7 +249,7 @@ Provides clean, high-performance visual feedback: HUD, speedometer, mini-map, di
 ### 10.2 Architectural Boundary
 - Built as a decoupled DOM/HTML5 overlay layered cleanly above `<canvas id="renderCanvas">`.
 - Minimizes Babylon.js GUI redraw overhead; standard HTML/CSS hardware-accelerated transforms (`transform: translate3d`) execute on browser compositor threads without taxing the WebGPU render loop.
-- **Mobile Virtual Stick:** Custom touch listener capturing pointer down/move/up events with `touch-action: none` and `pointerId` tracking, calculating normalized circular clamp $(-1.0 \text{ to } +1.0)$ with responsive on-screen buttons for Sprint and Jump.
+- **Mode-Aware Mobile Controls & Vehicle HUD:** `VirtualJoystick` switches seamlessly between on-foot controls (floating thumbstick, `RUN`, `JUMP`, contextual `DRIVE`) and driving controls (`LEFT`/`RIGHT` steer, `GAS`, `BRAKE`, `HBK`, `EXIT`), while `VehicleHUD` renders live `km/h` speed, `D`/`N`/`R`/`HBK` gear indicator, grounded wheel count (`X/4`), overturn reset hint, and contextual interaction banners.
 
 ---
 

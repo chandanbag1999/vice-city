@@ -16,24 +16,20 @@ import { PlayerMovementState, PlayerRuntimeState } from "./PlayerState";
 
 /**
  * Havok capsule-backed player controller; visual presentation remains decoupled for glTF replacement.
- * Features:
- * - Camera-relative directional movement with diagonal normalization
- * - Smooth acceleration / deceleration
- * - Stepping over 0.18m curbs (up to stepUpHeight: 0.25m)
- * - 30-degree walkable slope support and steep-slope rejection
- * - Horizontal wall collision, corner handling, and wall sliding
- * - Jump, gravity, and out-of-world respawn
- * - Reused application scratch state; native controller allocations are not profiled
+ * Supports safe deactivation/reactivation of the Havok character collider when entering/exiting vehicles.
  */
 export class PlayerController {
-  private readonly stepAssist: CharacterStep;
-  readonly controller: PhysicsCharacterController;
+  private readonly _scene: Scene;
+  private stepAssist: CharacterStep | null = null;
+  private _controller: PhysicsCharacterController | null = null;
   private readonly down = new Vector3(0, -1, 0);
   private readonly gravity: Vector3;
   private readonly center = new Vector3();
   private readonly spawn: Vector3;
   private jumpHeld = false;
   private isJumping = false;
+  private _collisionActive = false;
+
   private readonly runtime: PlayerRuntimeState = {
     state: PlayerMovementState.IDLE,
     speed: 0,
@@ -65,42 +61,64 @@ export class PlayerController {
     spawnPosition: Vector3,
     config: Partial<PlayerConfig> = {}
   ) {
+    this._scene = scene;
     this.spawn = spawnPosition.clone();
     this._character = character;
     this._config = { ...DEFAULT_PLAYER_CONFIG, ...config };
     this.gravity = new Vector3(0, -this._config.gravity, 0);
 
     this._position = spawnPosition.clone();
+    this.createPhysicsController(this._position);
+  }
+
+  private createPhysicsController(pos: Vector3): void {
+    if (this._controller) return;
+    const physicsEngine = this._scene.getPhysicsEngine();
+    if (!physicsEngine) {
+      throw new Error("Physics engine must be initialized before creating PlayerController");
+    }
+
+    this._position.copyFrom(pos);
     this._character.rootNode.position.copyFrom(this._position);
 
-    this.center.copyFrom(spawnPosition);
+    this.center.copyFrom(pos);
     this.center.y += this._config.characterHeight / 2;
-    this.controller = new PhysicsCharacterController(
+
+    const controller = new PhysicsCharacterController(
       this.center,
       {
         capsuleHeight: this._config.characterHeight,
         capsuleRadius: this._config.characterRadius,
       },
-      scene
+      this._scene
     );
-    this.controller.maxSlopeCosine = Math.cos(this._config.maxWalkableSlopeAngle + 0.001);
-    this.controller.maxStepHeight = this._config.stepUpHeight;
-    this.controller.keepDistance = 0.002;
-    this.controller.keepContactTolerance = 0.02;
-    this.controller.characterMass = 70;
-    this.controller.characterStrength = 500;
-    this.controller.shape.filterMembershipMask = CollisionLayers.player;
-    this.controller.shape.filterCollideMask = PLAYER_MASK;
+    controller.maxSlopeCosine = Math.cos(this._config.maxWalkableSlopeAngle + 0.001);
+    controller.maxStepHeight = this._config.stepUpHeight;
+    controller.keepDistance = 0.002;
+    controller.keepContactTolerance = 0.02;
+    controller.characterMass = 70;
+    controller.characterStrength = 500;
+    controller.shape.filterMembershipMask = CollisionLayers.player;
+    controller.shape.filterCollideMask = PLAYER_MASK;
 
-    const physicsEngine = scene.getPhysicsEngine();
-    if (!physicsEngine) {
-      throw new Error("Physics engine must be initialized before creating PlayerController");
-    }
+    this._controller = controller;
     this.stepAssist = new CharacterStep(
-      this.controller,
+      controller,
       physicsEngine.getPhysicsPlugin() as HavokPlugin,
       this._config.characterRadius + 0.3
     );
+    this._collisionActive = true;
+  }
+
+  public get controller(): PhysicsCharacterController {
+    if (!this._controller) {
+      throw new Error("Player PhysicsCharacterController is currently deactivated (inside vehicle)");
+    }
+    return this._controller;
+  }
+
+  public get isCollisionActive(): boolean {
+    return this._collisionActive;
   }
 
   public get position(): Readonly<Vector3> {
@@ -123,6 +141,10 @@ export class PlayerController {
     return this._character;
   }
 
+  public get config(): Readonly<PlayerConfig> {
+    return this._config;
+  }
+
   public getRuntimeState(): Readonly<PlayerRuntimeState> {
     this.runtime.state = this._currentState;
     this.runtime.speed = Math.hypot(this._velocity.x, this._velocity.z);
@@ -132,25 +154,71 @@ export class PlayerController {
   }
 
   /**
-   * Teleports player directly to coordinate (e.g. for spawn points or out-of-world respawn).
+   * Safely removes or restores character physics participation and visuals for vehicle entry/exit.
+   * Disposes the underlying PhysicsCharacterController on entry so no hidden capsule stays in Havok.
    */
-  public setPosition(pos: Vector3): void {
-    this.center.copyFrom(pos);
-    this.center.y += this._config.characterHeight / 2;
-    this.controller.setPosition(this.center);
-    this._isGrounded = false;
-    this.isJumping = false;
-    this._landTimer = 0;
-    this._position.copyFrom(pos);
-    this._velocity.set(0, 0, 0);
-    this.controller.setVelocity(this._velocity);
-    this._character.rootNode.position.copyFrom(pos);
+  public setCollisionActive(active: boolean, position?: Readonly<Vector3>): void {
+    if (active) {
+      if (position) {
+        this._position.copyFrom(position);
+      }
+      if (!this._controller) {
+        this.createPhysicsController(this._position);
+      } else {
+        this.setPosition(this._position);
+      }
+      this._velocity.set(0, 0, 0);
+      this._controller!.setVelocity(this._velocity);
+      this._isGrounded = false;
+      this.isJumping = false;
+      this.jumpHeld = false;
+      this._landTimer = 0;
+      this._currentState = PlayerMovementState.IDLE;
+      this._timeInState = 0;
+      this._character.setVisible(true);
+    } else {
+      this._character.setVisible(false);
+      this._velocity.set(0, 0, 0);
+      this._isGrounded = false;
+      this.isJumping = false;
+      this.jumpHeld = false;
+      this._currentState = PlayerMovementState.IDLE;
+      if (this._controller) {
+        this._controller.dispose();
+        this._controller = null;
+      }
+      this.stepAssist = null;
+      this._collisionActive = false;
+    }
   }
 
   /**
-   * Fixed-step locomotion update driven by PhysicsManager.
+   * Teleports player directly to coordinate (e.g. for spawn points or out-of-world respawn).
+   */
+  public setPosition(pos: Readonly<Vector3>): void {
+    this._position.copyFrom(pos);
+    this._velocity.set(0, 0, 0);
+    this._isGrounded = false;
+    this.isJumping = false;
+    this._landTimer = 0;
+    this._character.rootNode.position.copyFrom(pos);
+
+    if (this._controller) {
+      this.center.copyFrom(pos);
+      this.center.y += this._config.characterHeight / 2;
+      this._controller.setPosition(this.center);
+      this._controller.setVelocity(this._velocity);
+    }
+  }
+
+  /**
+   * Fixed-step locomotion update driven by PhysicsManager while ON_FOOT.
    */
   public update(deltaTime: number, input: InputState, cameraYaw: number): void {
+    if (!this._controller || !this._collisionActive) {
+      return;
+    }
+
     const dt = Math.min(deltaTime, 0.1);
     this._timeInState += dt;
 
@@ -200,9 +268,9 @@ export class PlayerController {
 
     // 4. Ground support query and jump/gravity handling
     const wasGrounded = this._isGrounded;
-    this.controller.checkSupportToRef(dt, this.down, this.support);
+    this._controller.checkSupportToRef(dt, this.down, this.support);
 
-    if (this.isJumping && this.controller.getVelocity().y <= 0.1) {
+    if (this.isJumping && this._controller.getVelocity().y <= 0.1) {
       this.isJumping = false;
     }
 
@@ -217,7 +285,6 @@ export class PlayerController {
       this._isGrounded = false;
       this.isJumping = true;
     } else if (this._isGrounded) {
-      // Tangential velocity follows walkable slopes; small downward bias preserves contact.
       const n = this.support.averageSurfaceNormal;
       this._velocity.y =
         n.y > 0.5 ? -(n.x * this._velocity.x + n.z * this._velocity.z) / n.y - 0.1 : -0.1;
@@ -226,20 +293,20 @@ export class PlayerController {
     }
 
     // 5. Integrate Havok capsule controller and step-assist over low curbs
-    this.controller.setVelocity(this._velocity);
-    this.controller.integrate(dt, this.support, this.gravity);
+    this._controller.setVelocity(this._velocity);
+    this._controller.integrate(dt, this.support, this.gravity);
 
     const desiredHorizSq = this._velocity.x * this._velocity.x + this._velocity.z * this._velocity.z;
-    if (this._isGrounded && desiredHorizSq > 0.01) {
-      const nativeVel = this.controller.getVelocity();
+    if (this._isGrounded && desiredHorizSq > 0.01 && this.stepAssist) {
+      const nativeVel = this._controller.getVelocity();
       const progress = nativeVel.x * this._velocity.x + nativeVel.z * this._velocity.z;
       if (progress < desiredHorizSq * 0.65) {
         this.stepAssist.tryLift(this._velocity.x, this._velocity.z, this._config.stepUpHeight);
       }
     }
 
-    this._velocity.y = this.controller.getVelocity().y;
-    this._position.copyFrom(this.controller.getPosition());
+    this._velocity.y = this._controller.getVelocity().y;
+    this._position.copyFrom(this._controller.getPosition());
     this._position.y -= this._config.characterHeight / 2;
 
     if (!wasGrounded && this._isGrounded) {
@@ -247,7 +314,6 @@ export class PlayerController {
       this.transitionToState(PlayerMovementState.LAND);
     }
 
-    // Out-of-world safety respawn (never masks normal ground failures above Y = -20)
     if (this._position.y < -20) {
       this.setPosition(this.spawn);
     }
@@ -312,7 +378,10 @@ export class PlayerController {
   }
 
   public dispose(): void {
-    this.controller.dispose();
+    this._controller?.dispose();
+    this._controller = null;
+    this.stepAssist = null;
+    this._collisionActive = false;
     this._character.dispose();
   }
 }

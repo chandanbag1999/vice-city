@@ -3,7 +3,7 @@
 > **Document Type:** Technical & Operational Risk Register  
 > **Status:** Active Project Governance  
 > **Repository Location:** `/docs/RISKS.md`  
-> **Last Verified Date:** 2026-12-02  
+> **Last Verified Date:** 2026-12-03  
 
 ---
 
@@ -54,6 +54,11 @@ Before any 3D model, sound sample, or texture is added to the repository:
 
 ### Phase 4 Validation (Task 005 — 2026-12-02)
 - **RSK-002 & RSK-007 (Havok WASM 60 Hz & Body Sleeping):** Fixed 60 Hz accumulator in `PhysicsManager` (`maxSubStepsPerFrame = 4`, `scene.physicsEnabled = false`, tab-suspension accumulator reset) runs at 0.10–0.40 ms per step in normal gameplay. Under 50-box dynamic stress testing, active physics step peaked at 1.20 ms and dropped to 0.30–0.40 ms once all 50 bodies settled and entered Havok `ActivationState.INACTIVE` sleep within ~1.8s. Note: spawning 50 un-instanced meshes in a single frame causes a brief ~0.8s startup FPS dip (8–26 FPS) before recovering to 60 FPS.
+
+### Phase 5 Validation (Task 006 — 2026-12-03)
+- **RSK-001 & RSK-002 (600-Second Driving Soak at 1280×720):** Continuous 600s driving, braking, resetting, and `ON_FOOT` <-> `DRIVING` capsule cycling ran at `59–60 FPS` across all 120 samples (`16.7–17.0 ms` avg frame time, `0.00–0.40 ms` physics step, JS heap `24.1 -> 18.9 MB`, delta `-5.2 MB`).
+- **Havok MassProperties Unit-Inertia Risk (Resolved):** Empirical telemetry revealed `HP_Body_SetMassProperties` scales user `inertia` by `mass` (`"Inertia for mass of 1"`). Calibrating unit-mass inertia `(1.52, 1.74, 0.58)` restored crisp yaw/roll response and prevented cornering understeer.
+- **RSK-003 (Static Roadside Colliders):** Registered 30 static `PhysicsShapeBox` colliders for thin-instanced streetlamps, trees, and planters without adding visual draw calls (`52` static bodies total); verified obstacle stops cleanly on both player and vehicle.
 - **RSK-001 (Sustained Physics Memory):** 60-second (18.3 MB -> 15.8 MB, delta -2.5 MB) and full 600-second / 10-minute (28.2 MB -> 17.6 MB, delta -10.6 MB, stabilizing at 15.1–18.3 MB) sustained Havok physics + player locomotion runs maintained locked 60 FPS with 0.00–0.30 ms physics step time.
 - **RSK-005 (Dual Backend Physics Parity):** `test:physics` (30 assertions) and `test:browser` passed identically on both WebGPU and WebGL 2, plus production WASM MIME verification and WASM load-failure `.error-card` recovery check.
 - **Remaining Risks for Phase 5:** Thin-instanced decorative street props (`PropFactory`) currently have no physics colliders; vehicle collision behavior against sidewalk furniture must be evaluated before Phase 5 vehicles drive onto sidewalks. Physical iOS/Android validation remains `[UNVERIFIED]`.

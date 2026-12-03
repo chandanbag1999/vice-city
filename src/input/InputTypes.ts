@@ -1,34 +1,44 @@
-/**
- * Normalized input state representing aggregated player intention.
- * Decoupled from hardware input devices (keyboard, mouse, gamepad, touch).
- */
 export interface InputState {
-  /** Lateral movement: -1.0 (full left) to +1.0 (full right) */
+  /** Lateral movement axis on foot [-1.0 (left) to +1.0 (right)] */
   moveX: number;
-  /** Longitudinal movement: -1.0 (backward) to +1.0 (forward) */
+  /** Longitudinal movement axis on foot [-1.0 (backward) to +1.0 (forward)] */
   moveY: number;
-
-  /** Horizontal look delta (yaw angle delta in radians) */
+  /** Horizontal camera look delta for this frame (radians) */
   lookX: number;
-  /** Vertical look delta (pitch angle delta in radians) */
+  /** Vertical camera look delta for this frame (radians) */
   lookY: number;
-
-  /** Sprint modifier active */
+  /** Sprint modifier active (on foot) */
   sprint: boolean;
-  /** Jump action active */
+  /** Jump trigger active (on foot) */
   jump: boolean;
-  /** Contextual interaction active */
+  /** General interact trigger active (E key) */
   interact: boolean;
+  /** Vehicle enter/exit trigger active (F key / Gamepad Y / Touch Drive/Exit) */
+  interactVehicle: boolean;
+  /** Independent vehicle throttle axis [0.0 to 1.0] */
+  throttle: number;
+  /** Independent vehicle brake/reverse axis [0.0 to 1.0] */
+  brake: number;
+  /** Independent vehicle steering axis [-1.0 (left) to +1.0 (right)] */
+  steer: number;
+  /** Vehicle handbrake active (Space / Gamepad A/B / Touch HBK) */
+  handbrake: boolean;
 }
 
-/**
- * Standard interface for hardware input device providers.
- */
 export interface IInputDevice {
-  /** Updates internal state for the current frame */
+  readonly moveX: number;
+  readonly moveY: number;
+  readonly lookX: number;
+  readonly lookY: number;
+  readonly sprint: boolean;
+  readonly jump: boolean;
+  readonly interact: boolean;
+  readonly interactVehicle: boolean;
+  readonly throttle: number;
+  readonly brake: number;
+  readonly steer: number;
+  readonly handbrake: boolean;
   update(deltaTime: number): void;
-  /** Resets transient input accumulators and clears stuck keys */
   reset(): void;
-  /** Cleans up all registered event listeners and DOM mounts */
   dispose(): void;
 }

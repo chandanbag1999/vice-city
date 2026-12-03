@@ -115,7 +115,7 @@
 ### ADR-006: Lightweight Composition Architecture over Monolithic ECS
 
 - **Date:** 2026-11-04
-- **Status:** `[PROPOSED]` / Accepted
+- **Status:** `[VERIFIED]` / Accepted (Implemented & Benchmarked in Phase 5 via ADR-012)
 - **Context:** Evaluating whether to introduce a heavy external Entity-Component-System (ECS) framework (e.g., bitECS, Miniplex) versus lightweight object composition.
 - **Options Considered:**
   1. *Full Pure ECS (bitECS / archetypes):* Maximum theoretical iteration speed for millions of simple particles, but high mental overhead, difficult integration with Babylon's object-oriented scene graph, and unnecessary for a single-player urban sandbox with ~50 active entities.
@@ -132,7 +132,7 @@
 ### ADR-007: Raycast Suspension Architecture for Vehicles
 
 - **Date:** 2026-11-04
-- **Status:** `[PROPOSED]` / Accepted
+- **Status:** `[VERIFIED]` / Accepted (Implemented & Benchmarked in Phase 5 via ADR-012)
 - **Context:** Open-world vehicle simulation requires responsive driving physics, drifting, and obstacle collisions.
 - **Options Considered:**
   1. *Full Rigid Body Multi-Joint Rig (6DoF Havok Joints):* Physically realistic, but computationally intensive (4 extra rigid bodies and 4 complex constraints per car), prone to solver instability at high speed.
@@ -149,7 +149,7 @@
 ### ADR-008: Progressive Touch & Gamepad Input Abstraction Layer
 
 - **Date:** 2026-11-04
-- **Status:** `[PROPOSED]` / Accepted
+- **Status:** `[VERIFIED]` / Accepted (Implemented & Benchmarked in Phase 5 via ADR-012)
 - **Context:** The game must be fully playable across desktop (keyboard/mouse) and mobile (touchscreens).
 - **Decision:** Create an `InputService` that aggregates hardware inputs into normalized analog axes and discrete action booleans.
 - **Rationale:** Eliminates device-specific branching inside gameplay systems (locomotion, driving, camera).
@@ -195,3 +195,19 @@
   - `HavokPlugin.shapeCast` in Babylon 9.35.0 populates `hit.body` reliably even when `hit.shape` is `undefined`; step validation inspects `hit.shape ?? hit.body?.shape`.
   - `PlayerController` tracks `isJumping` explicitly so upward slope velocity on the 30° ramp never causes false ungrounding frames.
   - Native `PhysicsCharacterController` and `HavokPlugin.shapeCast` allocate transient objects internally; application code reuses scratch state without claiming zero engine-internal allocations.
+
+---
+
+### ADR-012: Calibrated 4-Wheel Raycast Suspension & Capsule-Swapped Vehicle Interaction
+
+- **Date:** 2026-12-03
+- **Status:** `[VERIFIED]` / Accepted (Resolves UQ-002)
+- **Context:** Phase 5 required a drivable passenger vehicle capable of smooth driving, braking, reversing, handbrake turns, curb traversal, obstacle collision, safe player enter/exit transitions, and low CPU cost on the 2-core Intel Core i3-1005G1 target hardware without premature Phase 6 traffic simulation.
+- **Options Considered:**
+  1. *Multi-Body Havok 6DoF / Wheel-Hinge Rig:* Five rigid bodies and four motorized constraint joints per vehicle; higher CPU overhead, constraint tuning complexity, and tire tunneling risk over 0.18m vertical curbs.
+  2. *Single-Body Compound Chassis + 4-Wheel Raycast Suspension:* One dynamic `PhysicsBody` (`PhysicsShapeContainer` with lower body + upper cabin `PhysicsShapeBox` colliders) supported by 4 per-substep `PhysicsEngine.raycastToRef` probes against `VEHICLE_SUSPENSION_MASK` (`CollisionLayers.world | CollisionLayers.dynamic`).
+- **Decision:** Adopt single-body compound chassis (`1,200 kg`, unit-mass inertia `(1.52, 1.74, 0.58)` per Havok's `MassProperties` "Inertia for mass of 1" convention -> effective `(1824, 2088, 696) kg·m²`) paired with 4-wheel raycast spring-damper suspension calibrated to world gravity `-14.0 m/s²` (`32,500 N/m` stiffness, `3,800 N·s/m` damping), bounded drive/brake/traction-circle tire impulses, dedicated `VehicleCamera` sharing `CameraProbe`, edge-triggered `PlayerVehicleInteraction` (disposing `PhysicsCharacterController` while driving and sweeping full-capsule `shapeProximity` across 4 candidate exit offsets on exit), and static box colliders on 30 major roadside props (`STREET_LAMP_INSTANCES`, `TREE_INSTANCES`, `PLANTER_INSTANCES`).
+- **Consequences:**
+  - Havok `HP_Body_SetMassProperties` multiplies `inertia` by `mass`; unit-mass inertia values prevent 1,200× rotational sluggishness and must be respected for all future dynamic vehicles.
+  - Roadside streetlamp poles, trees, and planters now collide solidly with both the player and vehicles; decorative benches, bins, signs, and awnings remain non-collidable until needed.
+  - Suspension rays add 4 raycasts + impulse calculations (`~0.10–0.40 ms` CPU time alongside Havok step) per vehicle, giving clear headroom for Phase 6 pooled ambient traffic (~10–12 vehicles).

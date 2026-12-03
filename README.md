@@ -83,31 +83,35 @@ Vice-City/
 ├── vite.config.ts             # Vite development & build configuration
 │
 ├── src/                       # TypeScript engine and gameplay source
-│   ├── camera/                # Third-person follow camera & volumetric collision probe
-│   │   ├── CameraConfig.ts    # Camera parameters (distance, damping, cushions)
-│   │   └── ThirdPersonCamera.ts # Spherical orbit & post-damping Havok probe clamping
+│   ├── camera/                # Third-person on-foot & vehicle follow cameras
+│   │   ├── CameraConfig.ts    # On-foot camera parameters (distance, damping, cushions)
+│   │   ├── ThirdPersonCamera.ts # Spherical orbit & post-damping Havok probe clamping
+│   │   └── VehicleCamera.ts   # Speed-adaptive vehicle follow camera sharing CameraProbe
 │   ├── core/                  # Core engine lifecycle & backends
 │   │   └── EngineFactory.ts   # Dual WebGPU / WebGL 2 bootstrapper with fallback
 │   ├── environment/           # Modular 3D urban environment subsystem
 │   │   ├── buildings/         # Procedural modular buildings & presets
 │   │   ├── materials/         # Central shared PBR material library (32 materials)
-│   │   ├── props/             # Thin-instanced street furniture (lamps, trees, benches)
+│   │   ├── props/             # Thin-instanced street furniture + 30 static colliders
 │   │   ├── roads/             # Avenue, intersections, sidewalks, curbs, markings & 30° ramp
 │   │   ├── EnvironmentManager.ts # Environment orchestrator and lifecycle disposal
 │   │   └── types.ts           # Building and prop interface specifications
+│   ├── gameplay/              # Mode & interaction coordination
+│   │   ├── ControlMode.ts     # ON_FOOT / ENTERING_VEHICLE / DRIVING / EXITING_VEHICLE
+│   │   └── PlayerVehicleInteraction.ts # Edge-triggered entry, capsule teardown & exit clearance sweep
 │   ├── input/                 # Unified input abstraction subsystem
-│   │   ├── GamepadInput.ts    # HTML5 Gamepad API polling & deadzones
-│   │   ├── InputService.ts    # Aggregator with diagonal vector normalization
+│   │   ├── GamepadInput.ts    # HTML5 Gamepad API polling & deadzones (foot + vehicle)
+│   │   ├── InputService.ts    # Aggregator with radial foot clamp & uncoupled driving axes
 │   │   ├── InputTypes.ts      # Normalized InputState contract
-│   │   ├── KeyboardMouseInput.ts # WASD, sprint, jump, pointer lock & blur protection
-│   │   └── TouchInput.ts      # Multi-touch virtual joystick & button integration
+│   │   ├── KeyboardMouseInput.ts # WASD, Shift, Space, F, pointer lock & blur protection
+│   │   └── TouchInput.ts      # Mode-aware multi-touch joystick & driving action buttons
 │   ├── physics/               # Havok Physics V2 subsystem
 │   │   ├── CameraProbe.ts     # Volumetric sphere-cast probe for camera obstruction
 │   │   ├── CharacterStep.ts   # Curb step-up sweep assist for PhysicsCharacterController
 │   │   ├── CollisionLayers.ts # Bitmask collision categories and interaction masks
 │   │   ├── DynamicPropFactory.ts # Crates, barrels, cones & 50-box stress benchmark
 │   │   ├── PhysicsConfig.ts   # Fixed 60 Hz timestep, gravity, and prop physics defaults
-│   │   ├── PhysicsDebug.ts    # Optional F4 PhysicsViewer & capsule collider inspector
+│   │   ├── PhysicsDebug.ts    # Optional F4 PhysicsViewer, capsule, suspension rays & COM inspector
 │   │   ├── PhysicsManager.ts  # Async Havok WASM loader, fixed accumulator, disposal
 │   │   └── StaticColliderFactory.ts # Explicit static box collider registration
 │   ├── player/                # Player character and Havok locomotion
@@ -116,11 +120,20 @@ Vice-City/
 │   │   ├── PlayerController.ts# PhysicsCharacterController wrapper & 7-state FSM
 │   │   └── PlayerState.ts     # Movement state enum (IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND)
 │   ├── scene/                 # Scene creation & geometry management
-│   │   ├── createCityScene.ts # Controllable city block + Havok physics scene assembly
+│   │   ├── createCityScene.ts # Controllable city block + Havok physics + vehicle scene assembly
 │   │   └── createTestScene.ts # 3D geometric test environment & orbit camera
 │   ├── ui/                    # UI & diagnostic telemetry
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, frame time, physics, heap, player)
-│   │   └── VirtualJoystick.ts # Responsive floating virtual thumbstick & HUD buttons
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, physics/sim ms, heap, player/vehicle)
+│   │   ├── VehicleHUD.ts      # Speedometer (km/h), gear, grounded wheels & entry/exit prompts
+│   │   └── VirtualJoystick.ts # Responsive floating thumbstick & mode-aware driving overlay
+│   ├── vehicles/              # Raycast suspension passenger vehicle subsystem
+│   │   ├── RaycastSuspension.ts # 4-wheel raycast spring-damper solver (-14 m/s² calibrated)
+│   │   ├── VehicleConfig.ts   # Tuned chassis mass, Havok unit-mass inertia, tire & suspension tuning
+│   │   ├── VehicleController.ts # Longitudinal traction, service brake, reverse, handbrake & grip
+│   │   ├── VehicleEntity.ts   # Compound lower/cabin chassis Havok body & visual root
+│   │   ├── VehicleManager.ts  # Substep stepping, visual wheel sync, out-of-world & spawn reset
+│   │   ├── VehicleModel.ts    # Original retro procedural passenger coupe with spinning/steering wheels
+│   │   └── VehicleTypes.ts    # Vehicle config, wheel & runtime telemetry types
 │   ├── vite-env.d.ts          # Vite client asset type definitions (WASM ?url imports)
 │   └── main.ts                # Application bootstrap & lifecycle handling
 │
@@ -149,26 +162,21 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 4: Havok Physics V2 & Interactive Objects `[VERIFIED]`** (Desktop WebGPU/WebGL 2 & simulated touch verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with `@babylonjs/havok` (`1.3.14`), `PhysicsCharacterController`, static city colliders, volumetric camera probing, interactive dynamic props, and a 50-box stress test.
+> **Phase 5: Drivable Vehicle Simulation `[VERIFIED]`** (Desktop WebGPU/WebGL 2 & simulated touch verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with `@babylonjs/havok` (`1.3.14`), a 4-wheel raycast suspension car, solid roadside prop colliders, safe enter/exit transitions, and live driving HUD.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
   - **Click Canvas:** Acquire Pointer Lock for third-person mouse-look (or hold Left Mouse Button and drag)
-  - **W / A / S / D:** Camera-relative directional movement
-  - **Shift (Hold):** Sprint (up to 8.8 m/s)
-  - **Space:** Jump (vertical impulse with gravity simulation)
-  - **F4 (or Debug Panel):** Toggle Havok collider & player capsule visualization (`OFF` by default)
-  - **Mouse:** Spherical orbit camera view
-  - **Esc:** Release pointer lock
+  - **On Foot:** `W / A / S / D` move, `Shift` sprint (up to `8.8 m/s`), `Space` jump, `F` enter nearby vehicle
+  - **Driving:** `W / S` or `Up / Down` throttle / brake / reverse, `A / D` or `Left / Right` steer, `Space` handbrake, `F` exit vehicle (when speed ≤ 2.5 m/s), `R` reset overturned/stuck vehicle
+  - **F4 (or Debug Panel):** Toggle Havok colliders, player capsule, vehicle suspension rays, contact markers, and center-of-mass inspector (`OFF` by default)
+  - **Mouse / Esc:** Spherical orbit camera look / release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
-  - **Bottom-Left Area:** Dynamic floating virtual joystick for locomotion
-  - **Right Half of Screen:** Swipe to orbit third-person follow camera
-  - **On-Screen Buttons:** Dedicated Sprint (👟) and Jump (⬆️) action touch buttons
+  - **On Foot:** Floating bottom-left thumbstick, right-half swipe camera orbit, `RUN`, `JUMP`, and contextual `DRIVE` button
+  - **Driving:** Bottom-left `LEFT` / `RIGHT` steer buttons, bottom-right `GAS`, `BRAKE`, `HBK`, and `EXIT` buttons, plus right-half swipe look
 - **Gamepad (Controllers):**
-  - **Left Analog Stick:** Smooth omnidirectional character movement
-  - **Right Analog Stick:** Spherical camera orbit
-  - **Button A / South:** Jump
-  - **Right Trigger / Left Stick Click:** Sprint
+  - **On Foot:** Left stick move, Right stick camera orbit, `A` jump, `RT` / `L3` sprint, `Y` enter vehicle
+  - **Driving:** `RT` throttle, `LT` brake/reverse, Left stick steer, `A` / `B` handbrake, `Y` exit vehicle
 
 ### Standard Developer Commands (pnpm):
 
@@ -194,7 +202,10 @@ pnpm run test:cdp
 # Run comprehensive Havok physics V2 regression suite (WebGPU & WebGL 2)
 pnpm run test:physics
 
-# Run sustained stress profiling test (default 60s; supports SUSTAINED_SECONDS=600)
+# Run automated drivable vehicle, interaction, camera & HUD suite (WebGPU & WebGL 2)
+pnpm run test:vehicle
+
+# Run sustained driving & physics stress profiling test (default 60s; supports SUSTAINED_SECONDS=600)
 pnpm run test:sustained
 ```
 

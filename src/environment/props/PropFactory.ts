@@ -6,6 +6,7 @@ import { Matrix, Vector3, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import { MaterialLibrary } from "../materials/MaterialLibrary";
 import { PropInstance } from "../types";
+import { StaticColliderFactory } from "../../physics/StaticColliderFactory";
 import {
   STREET_LAMP_INSTANCES,
   TREE_INSTANCES,
@@ -18,15 +19,25 @@ import {
 /**
  * Creates modular urban street props utilizing Babylon.js Thin Instances.
  * Repeated props share base geometry and render in a minimal number of GPU draw calls.
+ *
+ * Simplified static colliders are registered for solid roadside obstacles:
+ * - Streetlamp bases/posts (`STREET_LAMP_INSTANCES`)
+ * - Tree planters/trunks (`TREE_INSTANCES`)
+ * - Roadside planters (`PLANTER_INSTANCES`)
+ *
+ * Intentionally non-collidable props: benches (`BENCH_INSTANCES`), waste bins (`TRASH_BIN_INSTANCES`),
+ * traffic signs (`TRAFFIC_SIGN_INSTANCES`), lamp arms/lenses, and upper tree canopies.
  */
 export class PropFactory {
   private readonly _scene: Scene;
   private readonly _materials: MaterialLibrary;
   private readonly _root: TransformNode;
+  private readonly _colliders: StaticColliderFactory;
 
-  constructor(scene: Scene, materials: MaterialLibrary) {
+  constructor(scene: Scene, materials: MaterialLibrary, colliders: StaticColliderFactory) {
     this._scene = scene;
     this._materials = materials;
+    this._colliders = colliders;
     this._root = new TransformNode("props_root", this._scene);
 
     this.buildStreetLamps();
@@ -112,6 +123,8 @@ export class PropFactory {
       mergedPost.parent = this._root;
       this.applyThinInstances(mergedPost, STREET_LAMP_INSTANCES);
     }
+
+    this.registerPropColliders("lamp_post", STREET_LAMP_INSTANCES, new Vector3(0.26, 3.2, 0.26), 1.6);
 
     // 2. Emissive Glow Lens under Lantern
     const lens = MeshBuilder.CreateCylinder(
@@ -202,6 +215,8 @@ export class PropFactory {
       mergedCanopy.parent = this._root;
       this.applyThinInstances(mergedCanopy, TREE_INSTANCES);
     }
+
+    this.registerPropColliders("tree_planter", TREE_INSTANCES, new Vector3(1.45, 2.2, 1.45), 1.1);
   }
 
   /**
@@ -351,6 +366,25 @@ export class PropFactory {
     shrub.material = this._materials.get("foliageDark");
     shrub.parent = this._root;
     this.applyThinInstances(shrub, PLANTER_INSTANCES);
+
+    this.registerPropColliders("roadside_planter", PLANTER_INSTANCES, new Vector3(1.78, 0.72, 0.68), 0.36);
+  }
+
+  private registerPropColliders(
+    prefix: string,
+    instances: PropInstance[],
+    baseSize: Vector3,
+    centerOffsetY: number
+  ): void {
+    const pos = new Vector3();
+    const size = new Vector3();
+    for (let i = 0; i < instances.length; i++) {
+      const inst = instances[i]!;
+      const scale = inst.scale ?? 1.0;
+      pos.set(inst.position.x, inst.position.y + centerOffsetY * scale, inst.position.z);
+      size.set(baseSize.x * scale, baseSize.y * scale, baseSize.z * scale);
+      this._colliders.registerBox(`${prefix}_${i}`, pos, size, inst.rotationY ?? 0);
+    }
   }
 
   public dispose(): void {

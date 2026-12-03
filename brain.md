@@ -4,7 +4,7 @@
 > **Status:** Active & Authoritative  
 > **Repository Location:** Project Root (`/brain.md`)  
 > **Operating Protocol:** See [AGENTS.md](AGENTS.md)  
-> **Last Verification Date:** 2026-12-03 (Phase 4 Havok Physics V2 desktop, simulated touch, and 600s sustained stress test verified; physical mobile testing `[UNVERIFIED]`)  
+> **Last Verification Date:** 2026-12-03 (Phase 5 Drivable Vehicle Simulation desktop 762x428 & 1280x720, WebGPU/WebGL 2, simulated touch, and 600s sustained soak verified; physical mobile testing `[UNVERIFIED]`)  
 
 ---
 
@@ -116,18 +116,18 @@ All technical documents are stored in `/docs` and maintained under strict versio
 
 | Component | Status | Codebase Verification Details |
 |---|---|---|
-| Project Git Repository | `[VERIFIED]` | Local branch `feature/task-005-havok-physics` branched from `feature/task-004-player-movement-camera-input` (`f297060`); connected to remote `origin` (https://github.com/chandanbag1999/vice-city.git). |
+| Project Git Repository | `[VERIFIED]` | Local branch `feature/task-006-drivable-vehicle` branched from verified `feature/task-005-havok-physics` (`ca0828a`); connected to remote `origin` (https://github.com/chandanbag1999/vice-city.git). |
 | Project Memory System | `[VERIFIED]` | Complete documentation suite established in root and `docs/` with portable relative Markdown links. |
 | Build Toolchain (`package.json`, Vite, TS) | `[VERIFIED]` | `package.json`, `pnpm-lock.yaml`, strict `tsconfig.json`, and `vite.config.ts` pinned (`@babylonjs/core` 9.35.0, `@babylonjs/havok` 1.3.14, `typescript` 7.0.2, `vite` 8.3.7). |
 | Engine Bootstrapper | `[VERIFIED]` | `src/core/EngineFactory.ts` with asynchronous WebGPU probing, WebGPUEngine init, explicit partial-failure disposal, and WebGL 2 fallback. |
 | Scene & Canvas Mount | `[VERIFIED]` | `index.html`, `styles/main.css`, `src/scene/createCityScene.ts`, and `src/main.ts` running at 60 FPS in headless Chrome with context loss/restore handlers and Havok init error handling. |
-| Telemetry Overlay | `[VERIFIED]` | `src/ui/Telemetry.ts` displaying live backend, instant/60-avg FPS, avg/max frame time, active meshes, static/dynamic physics body counts, physics step ms, JS heap (Chromium), player metrics, buffer resolution, and DPR. |
-| Modular City Block Environment | `[VERIFIED]` | `src/environment/` subsystem registering 22 simplified static box colliders via `StaticColliderFactory` (15 road/terrain/curb/ramp + 7 building shells), keeping decorative trims, markings, and 48 thin-instanced props non-collidable. |
-| Player Locomotion & Character Controller | `[VERIFIED]` | `src/player/PlayerController.ts` + `src/physics/CharacterStep.ts` using Havok `PhysicsCharacterController` capsule (`height: 1.80m`, `radius: 0.25m`), 0.18m curb step-up, 30° slope climbing with `isJumping` grounding, wall sliding, dynamic prop pushing, and procedural limb swing. |
-| Third-Person Follow Camera | `[VERIFIED]` | `src/camera/ThirdPersonCamera.ts` + `src/physics/CameraProbe.ts` using volumetric `0.25m` sphere `shapeCast` against `CollisionLayers.world` applied before and after position damping, with consistent `_lookTarget` reset. |
-| Unified Input Abstraction & Touch Controls | `[VERIFIED]` | `src/input/` and `src/ui/VirtualJoystick.ts` supporting Keyboard/Mouse, Gamepad API, and responsive multi-touch floating joystick and right-zone swipe look (`InputService` reads touch look deltas before clearing). |
-| Havok Physics V2 Subsystem | `[VERIFIED]` | `src/physics/` (`PhysicsManager`, `PhysicsConfig`, `CollisionLayers`, `StaticColliderFactory`, `DynamicPropFactory`, `CameraProbe`, `CharacterStep`, `PhysicsDebug`) running at 60 Hz (`1/60s`, max 4 substeps) with 9 interactive props, 50-box stress mode, native sleeping, and `F4` debug viewer (`OFF` by default). |
-| Vehicle Simulation | `[PROPOSED]` | Architectural design documented; no code written yet. |
+| Telemetry Overlay | `[VERIFIED]` | `src/ui/Telemetry.ts` displaying live backend, status, Control Mode (`ON_FOOT`/`DRIVING`), instant/60-avg FPS, avg/max frame time, active meshes, S/D/A physics bodies, Havok & combined sim step ms, JS heap (Chromium), vehicle speed/wheels, player metrics, resolution, and DPR. |
+| Modular City Block Environment | `[VERIFIED]` | `src/environment/` subsystem registering 52 static box colliders via `StaticColliderFactory` (22 road/curb/ramp/building + 30 major roadside props: 13 lamps, 11 trees, 6 planters), keeping decorative trims, markings, benches, bins, and signs non-collidable. |
+| Player Locomotion & Character Controller | `[VERIFIED]` | `src/player/PlayerController.ts` + `src/physics/CharacterStep.ts` using Havok `PhysicsCharacterController` capsule (`height: 1.80m`, `radius: 0.25m`), cleanly disposed when driving (`animatedCount -> 0`) and recreated on validated exit (`animatedCount -> 1`). |
+| Cameras (`ThirdPersonCamera`, `VehicleCamera`) | `[VERIFIED]` | `src/camera/ThirdPersonCamera.ts` + `src/camera/VehicleCamera.ts` sharing `CameraProbe` (`0.25m` sphere `shapeCast` against `CollisionLayers.world` post-damping), with smooth mode handoff and speed-responsive follow distance & FOV. |
+| Unified Input & Mode-Aware Touch Controls | `[VERIFIED]` | `src/input/` + `src/ui/VirtualJoystick.ts` supporting Keyboard/Mouse, Gamepad, and mode-aware multi-touch overlays (`ON_FOOT` thumbstick/buttons + contextual `DRIVE`; `DRIVING` `LEFT`/`RIGHT`/`GAS`/`BRAKE`/`HBK`/`EXIT`) without diagonal nerf on driving inputs. |
+| Havok Physics V2 Subsystem | `[VERIFIED]` | `src/physics/` running at 60 Hz (`1/60s`, max 4 substeps) across 52 static, 10 dynamic (9 props + 1 vehicle), and 1/0 animated bodies, plus `F4` debug viewer for colliders, capsule, suspension rays, wheel contacts, and COM marker. |
+| Vehicle Simulation & Interaction | `[VERIFIED]` | `src/vehicles/` + `src/gameplay/PlayerVehicleInteraction.ts` + `src/ui/VehicleHUD.ts`: 1,200 kg compound-box chassis, `-14 m/s²` calibrated 4-wheel raycast suspension, speed-tapered steering, traction-circle grip, `4`-offset capsule-cleared exit sweep, and driving HUD. |
 | Traffic & NPC Simulation | `[PROPOSED]` | Architectural design documented; no code written yet. |
 | Mobile Physical Compatibility | `[UNVERIFIED]` | Browser touch viewport meta configured; simulated in CDP test; physical mobile device benchmark pending. |
 
@@ -135,8 +135,9 @@ All technical documents are stored in `/docs` and maintained under strict versio
 
 ## 8. Development State
 
-- **Current Development Phase:** **Phase 4: Havok Physics V2 & Interactive Objects `[VERIFIED - DESKTOP]`**
-- **Last Completed Task:** `TASK 005: Havok Physics V2 & Interactive Objects (Phase 4) [VERIFIED - DESKTOP]` (2026-12-03): integrated `@babylonjs/havok` `1.3.14` (`HavokPhysics-BqNY-4N9.wasm`), fixed 60 Hz `PhysicsManager` stepping, `CollisionLayers`, `StaticColliderFactory`, `PhysicsCharacterController` + `CharacterStep` curb/ramp locomotion, `CameraProbe` post-damping camera hardening, `DynamicPropFactory` interactive area + 50-box stress mode, `PhysicsDebug` (`F4`, off by default), and extended `Telemetry` + CDP/physics/600s sustained regression suites.
+- **Current Development Phase:** **Phase 5: Drivable Vehicle Simulation `[VERIFIED - DESKTOP]`**
+- **Last Completed Task:** `TASK 006: Drivable Vehicle Simulation (Phase 5) [VERIFIED - DESKTOP]` (2026-12-03): implemented the single-body 4-wheel raycast suspension vehicle (`src/vehicles/`), original procedural retro coupe visuals, 30 static colliders for major roadside props (lamps, trees, planters -> 52 static bodies total), edge-triggered enter/exit interaction (`src/gameplay/PlayerVehicleInteraction.ts`) with full character capsule teardown & 4-offset exit-clearance sweeps, dedicated speed-adaptive `VehicleCamera`, `VehicleHUD` speedometer/gear/prompts, mode-aware `VirtualJoystick` driving controls, `F4` suspension/contact/COM debug overlays, `KeyR` reset, `test:vehicle` (75 assertions x 2 backends), and 60s + 600s (`1280x720`) sustained driving soak tests.
+- **Previous Implementation Task (Phase 4):** `TASK 005: Havok Physics V2 & Interactive Objects (Phase 4) [VERIFIED - DESKTOP]` (2026-12-03): integrated `@babylonjs/havok` `1.3.14` (`HavokPhysics-BqNY-4N9.wasm`), fixed 60 Hz `PhysicsManager` stepping, `CollisionLayers`, `StaticColliderFactory`, `PhysicsCharacterController` + `CharacterStep` curb/ramp locomotion, `CameraProbe` post-damping camera hardening, `DynamicPropFactory` interactive area + 50-box stress mode, `PhysicsDebug` (`F4`, off by default), and extended `Telemetry` + CDP/physics/600s sustained regression suites.
 - **Previous Implementation Task:** `TASK 004: Player Movement, Camera & Input Abstraction (Phase 3) [VERIFIED]`
   - Resolved 5 audit findings from Task 003: strict `material: Material | null` typing in `BuildingGenerator.ts`, reconciled material count to 32, empirical flat heap sustained test wording, portable OS temp directories and Chrome path fallbacks, and exposed `npm run test:sustained` and `npm run test:cdp`.
   - Built unified input abstraction layer (`src/input/`) with `InputTypes.ts`, `KeyboardMouseInput.ts` (WASD, sprint, jump, pointer lock, stuck-key mitigation on window blur/visibilitychange), `GamepadInput.ts` (deadzones, normalized axes), `TouchInput.ts`, and `InputService.ts` enforcing diagonal vector clamping ($\le 1.0$).
@@ -148,8 +149,8 @@ All technical documents are stored in `/docs` and maintained under strict versio
   - Enhanced telemetry overlay (`src/ui/Telemetry.ts`) displaying real-time player state, speed, and 3D coordinates.
   - Verified in headless Chrome CDP tests (`scripts/test-cdp.mjs`) on both WebGPU (60 FPS) and WebGL 2 (60 FPS) with automated player locomotion, sprint, jump, camera orbit, and touch control simulation, capturing screenshots `screenshot-player-webgpu.png` and `screenshot-player-webgl2.png`.
   - Executed 60-second sustained stress test (`scripts/test-sustained.mjs`) with continuous active player movement and camera orbiting, demonstrating a solid 60 FPS and a stable flat JS heap (15.7 MB to 14.3 MB, delta -1.4 MB) with zero upward memory drift.
-- **Current Active Task:** `None (Awaiting Phase 5 Review & Approval)`
-- **Next Approved Task:** `Phase 5: Drivable Vehicle Simulation [PROPOSED]` (awaiting explicit user review of Task 005).
+- **Current Active Task:** `None (Awaiting Phase 6 Review & Approval)`
+- **Next Approved Task:** `Phase 6: Ambient Traffic & Pedestrian AI [PROPOSED]` (awaiting explicit user review of Task 006).
 
 ---
 
@@ -167,7 +168,7 @@ All technical documents are stored in `/docs` and maintained under strict versio
 ## 10. Unresolved Technical Decisions (Open Questions)
 
 - **UQ-001 (Physics Character Controller vs Kinematic Collider):** `[RESOLVED — ADR-011]` Adopted Babylon `PhysicsCharacterController` with `CharacterStep` vertical curb-assist and `CameraProbe`.
-- **UQ-002 (Vehicle Architecture: Raycast Suspension vs 6DoF Havok Rig):** Benchmark raycast spring suspension (low CPU, high stability) versus full Havok 6DoF rigid-body constraints on target hardware.
+- **UQ-002 (Vehicle Architecture: Raycast Suspension vs 6DoF Havok Rig):** `[RESOLVED — ADR-012]` Adopted single-body compound chassis (`1,200 kg`, unit-mass inertia `(1.52, 1.74, 0.58)`) with 4-wheel `-14 m/s²`-calibrated raycast spring-damper suspension (`0.10–0.40 ms` CPU physics step, locking `60 FPS` across WebGPU & WebGL 2).
 - **UQ-003 (UI Framework Selection):** Evaluate lightweight HTML/CSS DOM overlays versus `@babylonjs/gui` for mobile touch buttons and HUD performance.
 
 ---
@@ -182,6 +183,11 @@ All technical documents are stored in `/docs` and maintained under strict versio
 ---
 
 ## 12. Verification & Audit Trail
+
+- **Document Version:** 1.7.0
+- **Audited By:** Senior Browser Game Engineer & Software Architect
+- **Audit Timestamp:** 2026-12-03T23:41:00+05:30
+- **Integrity Status:** `[VERIFIED - DESKTOP]` Task 006 Phase 5 Drivable Vehicle Simulation implemented and verified in headless Chrome (`test:vehicle` 75 assertions x 2 backends, `test:physics` 31 assertions x 2 backends, `test:browser` 60 FPS WebGPU & WebGL 2, `test:sustained` 60s @ 762x428 and 600s @ 1280x720 locked 59–60 FPS with `24.1 -> 18.9 MB` JS heap). Physical mobile devices remain `[UNVERIFIED]`.
 
 - **Document Version:** 1.6.0
 - **Audited By:** Senior Browser Game Engineer & Software Architect
@@ -224,4 +230,4 @@ All technical documents are stored in `/docs` and maintained under strict versio
 - `[VERIFIED]` **Resolved in Task 005:** `PlayerController.getRuntimeState()` now reuses a pre-allocated `PlayerRuntimeState` instance; native Babylon `PhysicsCharacterController` and `HavokPlugin.shapeCast` still allocate internally (not zero-engine-allocation profiled).
 - `[VERIFIED]` **Resolved in Task 005:** `scripts/test-physics.mjs` and `scripts/test-cdp.mjs` now assert movement, diagonal normalization, sprint, jump/landing, building collision & wall sliding, orthogonal & diagonal curb traversal, 30° ramp traversal, camera wall/ground obstruction & recovery, dynamic prop settling/sleeping, player pushing crates, mouse-drag look, touch look, blur reset, WASM MIME/failure handling, and repeated init/disposal.
 - `[VERIFIED]` **Resolved in Task 005:** Synchronized `README.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `SYSTEM_DESIGN.md`, `TECH_STACK.md`, `DECISIONS.md`, and `RISKS.md` with source configuration and Task 005 branch (`feature/task-005-havok-physics`).
-- `[VERIFIED]` Production build passes; Vite warns about a `1,775.43 kB` minified main chunk (`446.76 kB` gzip) and bundles `HavokPhysics-BqNY-4N9.wasm` (`2,094.56 kB`, `668.98 kB` gzip). Physical mobile compatibility remains `[UNVERIFIED]`.
+- `[VERIFIED]` **Havok Unit-Mass Inertia & Prop Colliders (Phase 5 — 2026-12-03):** `@babylonjs/havok` `HP_Body_SetMassProperties` scales `inertia` by `mass` (`"Inertia for mass of 1"`), so `VehicleConfig.inertia` is `(1.52, 1.74, 0.58)`; 30 major thin-instanced props (lamps, trees, planters) now register static box colliders; production JS main chunk is `1,816.14 kB` (`456.64 kB` gzip; Vite 500 kB warning) alongside `HavokPhysics-BqNY-4N9.wasm` (`2,094.56 kB`, `668.98 kB` gzip). WebGPU `drawCalls` remains `"N/A"`, and physical mobile compatibility remains `[UNVERIFIED]`.

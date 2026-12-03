@@ -29,6 +29,7 @@ export class PhysicsManager {
   private accumulator = 0;
   steps = 0;
   stepMilliseconds = 0;
+  totalSubstepMilliseconds = 0;
   droppedSeconds = 0;
   private disposed = false;
 
@@ -102,10 +103,13 @@ export class PhysicsManager {
       this.accumulator + 1e-9 >= PHYSICS_STEP &&
       count < DEFAULT_PHYSICS_CONFIG.maxSubStepsPerFrame
     ) {
+      const substepStart = performance.now();
       beforeStep(PHYSICS_STEP);
-      const start = performance.now();
+      const havokStart = performance.now();
       this.plugin.executeStep(PHYSICS_STEP, this.engine.getBodies());
-      this.stepMilliseconds = performance.now() - start;
+      const now = performance.now();
+      this.stepMilliseconds = now - havokStart;
+      this.totalSubstepMilliseconds = now - substepStart;
       this.accumulator -= PHYSICS_STEP;
       this.steps++;
       count++;

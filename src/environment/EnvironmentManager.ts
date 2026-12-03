@@ -43,8 +43,8 @@ export class EnvironmentManager {
       this._buildingGenerator.generate(preset, this._buildingsRoot);
     }
 
-    // 4. Street Props (Thin Instanced)
-    this._props = new PropFactory(this._scene, this._materials);
+    // 4. Street Props (Thin Instanced) with simplified static colliders for major roadside obstacles
+    this._props = new PropFactory(this._scene, this._materials, this.colliders);
     this._props.root.parent = this._root;
 
     console.info(

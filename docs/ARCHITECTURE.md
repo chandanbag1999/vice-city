@@ -1,10 +1,10 @@
 # System Architecture Specification — Vice-City Engine
 
 > **Document Type:** Software & Engine Architecture  
-> **Status:** Core, Environment, Input, Camera, Player & Havok Physics V2 `[VERIFIED]` / Downstream Subsystems `[PROPOSED]`  
+> **Status:** Core, Environment, Input, Cameras, Player, Havok Physics V2 & Drivable Vehicle `[VERIFIED]` / Downstream Subsystems `[PROPOSED]`  
 > **Target Platform:** Web (Desktop & Mobile)  
 > **Primary Technologies:** TypeScript, Babylon.js (`9.35.0`), WebGPU / WebGL 2, Havok Physics V2 (`1.3.14`)  
-> **Last Verified Date:** 2026-12-02  
+> **Last Verified Date:** 2026-12-03  
 
 ---
 
@@ -140,13 +140,14 @@ To eliminate simulation stuttering and ensure deterministic collision results ac
 ```text
 Every Frame (requestAnimationFrame / engine.runRenderLoop):
 │
-├── 1. Read Raw DOM Inputs & Update InputService (Axes, Buttons, Touch Look)
-├── 2. Advance PhysicsManager Fixed Accumulator (60 Hz = 1/60 s, max 4 substeps)
-│      ├── 2a. PlayerController.update(1/60, inputState, camera.yaw)
-│      └── 2b. HavokPlugin.executeStep(1/60, physicsEngine.getBodies())
-├── 3. Update ThirdPersonCamera Rig (Orbit, CameraProbe before & after damping)
-├── 4. Dispatch Telemetry State (FPS, frame time, physics bodies/step, heap, player)
-└── 5. Render Babylon.js Scene (scene.render() with scene.physicsEnabled = false)
+├── 1. Read Raw DOM Inputs & Update InputService (Axes, Buttons, Driving Controls, Touch Look)
+├── 2. Capture Edge-Triggered Vehicle Interact / Jump Inputs (PlayerVehicleInteraction.captureFrameInput)
+├── 3. Advance PhysicsManager Fixed Accumulator (60 Hz = 1/60 s, max 4 substeps)
+│      ├── 3a. PlayerVehicleInteraction.stepSubstep(1/60, inputState) (Player or Vehicle controller)
+│      └── 3b. HavokPlugin.executeStep(1/60, physicsEngine.getBodies())
+├── 4. Sync Visual Wheels & Update Active Camera Rig (ThirdPersonCamera or VehicleCamera + VehicleHUD)
+├── 5. Dispatch Telemetry State (Control mode, FPS, frame time, S/D/A bodies, Havok & sim ms, heap, player/vehicle)
+└── 6. Render Babylon.js Scene (scene.render() with scene.physicsEnabled = false)
 ```
 
 ### Fixed-Timestep Physics Stepping:
@@ -172,15 +173,15 @@ flowchart LR
     MSE[Pointer Lock: pointerlockchange & Canvas click] --> Normalizer
     TCH[TouchInput / VirtualJoystick: Floating Knob & Action Buttons] --> Normalizer
     PAD[GamepadInput: Standard Gamepad API & Deadzones] --> Normalizer
-    Normalizer --> Actions[InputState: moveX, moveY, lookX, lookY, sprint, jump, interact]
+    Normalizer --> Actions[InputState: moveX/Y, lookX/Y, sprint, jump, interactVehicle, throttle, brake, steer, handbrake]
 ```
 
 ### Verified Implementation:
-- **`InputTypes.ts`:** Contract defining `InputState` interface and `IInputDevice` lifecycle.
-- **`KeyboardMouseInput.ts`:** Handles WASD, Shift (sprint), Space (jump), and E (interact). Implements browser pointer lock with auto-acquisition on canvas click, stuck-key mitigation via window `blur` and `visibilitychange` listeners.
-- **`GamepadInput.ts`:** Polling HTML5 standard gamepad API with configurable inner deadzones (default 0.15), smoothing linear responses and filtering stick drift.
-- **`TouchInput.ts` & `VirtualJoystick.ts`:** Implements multi-touch floating thumbstick for locomotion and right-half swipe area for camera orbit with `touch-action: none` and `pointerId` tracking, alongside responsive on-screen buttons for Sprint and Jump.
-- **Diagonal Clamping:** `InputService` computes `Math.hypot(moveX, moveY)` and normalizes vectors exceeding $1.0$, preventing diagonal locomotion speed advantages.
+- **`InputTypes.ts`:** Contract defining `InputState` interface and `IInputDevice` lifecycle, separating on-foot normalized locomotion axes from uncoupled driving `throttle`, `brake`, `steer`, `handbrake`, and `interactVehicle` inputs.
+- **`KeyboardMouseInput.ts`:** Handles `WASD` / arrows, `Shift` (sprint), `Space` (jump / handbrake), `E`, and `F` (`interactVehicle`), plus pointer lock and `blur` / `visibilitychange` resets.
+- **`GamepadInput.ts`:** Polling HTML5 standard gamepad API with deadzones, mapping analog triggers (`RT`/`LT`) to throttle/brake, `Y` to `interactVehicle`, and `A`/`B` to jump/handbrake.
+- **`TouchInput.ts` & `VirtualJoystick.ts`:** Implements mode-aware multi-touch overlays (`ON_FOOT` floating thumbstick + `RUN`/`JUMP`/contextual `DRIVE`; `DRIVING` `LEFT`/`RIGHT` + `GAS`/`BRAKE`/`HBK`/`EXIT`) alongside right-half swipe look with `touch-action: none` and `pointerId` tracking.
+- **Diagonal Clamping Without Driving Penalty:** `InputService` clamps radial `moveX/moveY` length to $\le 1.0$ while keeping driving `throttle` and `steer` independent so full cornering throttle works simultaneously.
 - **Zero Allocations:** Pre-allocated state objects reused on every frame.
 
 ---
@@ -233,25 +234,25 @@ Babylon.js Physics V2 is powered by `@babylonjs/havok` `1.3.14` (`HavokPhysics-B
 graph TD
     HavokWASM["@babylonjs/havok 1.3.14 (WASM)"] --> HavokPlugin["HavokPlugin (Babylon Core 9.35.0)"]
     HavokPlugin --> PhysicsMgr["PhysicsManager (60 Hz Accumulator, Gravity -14 m/s^2)"]
-    PhysicsMgr --> StaticBodies["StaticColliderFactory (22 Simplified Box Bodies)"]
+    PhysicsMgr --> StaticBodies["StaticColliderFactory (52 Box Bodies: 22 World + 30 Major Props)"]
     PhysicsMgr --> DynamicBodies["DynamicPropFactory (Crates, Barrels, Cones, 50-Box Stress)"]
     PhysicsMgr --> CharacterCtrl["PhysicsCharacterController (Capsule) + CharacterStep"]
     PhysicsMgr --> CameraProbe["CameraProbe (0.25m Sphere ShapeCast)"]
-    PhysicsMgr -.-> VehicleRig["Phase 5: Vehicle Raycast Rig (CollisionLayers.vehicle)"]
+    PhysicsMgr --> VehicleRig["VehicleEntity + RaycastSuspension (CollisionLayers.vehicle)"]
 ```
 
 ### Collision Filtering Layers (`src/physics/CollisionLayers.ts`):
 - `world (1 / 0x0001)`: Static environment colliders (`WORLD_MASK = player | dynamic | vehicle | npc | camera`).
-- `player (2 / 0x0002)`: Player capsule (`PLAYER_MASK = world | dynamic`). Never collides with self or camera.
+- `player (2 / 0x0002)`: Player capsule (`PLAYER_MASK = world | dynamic | vehicle`). Never collides with self or camera.
 - `dynamic (4 / 0x0004)`: Dynamic interactive props (`DYNAMIC_MASK = world | player | dynamic | vehicle`).
-- `vehicle (8 / 0x0008)`: Reserved for Phase 5 drivable vehicles.
+- `vehicle (8 / 0x0008)`: Drivable vehicle chassis (`VEHICLE_MASK = world | dynamic | player | vehicle`; suspension rays probe `VEHICLE_SUSPENSION_MASK = world | dynamic`).
 - `npc (16 / 0x0010)`: Reserved for Phase 6 pedestrian NPCs.
 - `trigger (32 / 0x0020)`: Reserved for future interaction/mission triggers.
 - `camera (64 / 0x0040)`: Volumetric camera probe (`CAMERA_MASK = world`).
 
 ### Static vs Non-Collidable Geometry:
-- **Collidable (`StaticColliderFactory`):** Ground foundation, main road, side street, 5 sidewalks, 5 curbs, 30° ramp, landing platform, and 7 building main shells (`22` static `PhysicsShapeBox` bodies).
-- **Non-Collidable:** Road markings, building decorative trims (plinths, shopfront glass, awnings, sills, lintels, cornices, balconies, parapets, rooftop utilities), and thin-instanced street props (`PropFactory`).
+- **Collidable (`StaticColliderFactory`):** Ground foundation, main road, side street, 5 sidewalks, 5 curbs, 30° ramp, landing platform, 7 building main shells (`22` structural bodies), and `30` major roadside street props (`13` streetlamps, `11` trees, `6` planters) (`52` static `PhysicsShapeBox` bodies total).
+- **Non-Collidable:** Road markings, building decorative trims (plinths, shopfront glass, awnings, sills, lintels, cornices, balconies, parapets, rooftop utilities), and minor thin-instanced props (benches, trash bins, traffic signs).
 
 ---
 

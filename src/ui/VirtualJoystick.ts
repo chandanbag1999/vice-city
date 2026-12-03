@@ -1,3 +1,5 @@
+import { ControlMode } from "../gameplay/ControlMode";
+
 export interface VirtualJoystickConfig {
   maxRadius: number;
   lookSensitivity: number;
@@ -11,12 +13,12 @@ export const DEFAULT_JOYSTICK_CONFIG: VirtualJoystickConfig = {
 };
 
 /**
- * Mobile touch HUD featuring:
- * - Left floating/fixed virtual thumbstick for character locomotion
- * - Right swipe region for camera look
- * - Action buttons for Sprint (toggle/hold) and Jump
+ * Responsive multi-touch HUD featuring:
+ * - On-foot mode: Left floating thumbstick, right camera swipe region, Sprint/Jump/Drive buttons
+ * - Driving mode: Left/Right steer buttons, Gas/Brake/Handbrake/Exit buttons, right camera swipe region
  *
- * Uses Pointer Events with independent pointerId tracking for seamless multi-touch.
+ * Uses Pointer Events with independent pointerId tracking, pointer capture where supported,
+ * and window blur/visibilitychange resets to prevent stuck throttle or steering.
  */
 export class VirtualJoystick {
   private readonly _container: HTMLElement;
@@ -25,9 +27,15 @@ export class VirtualJoystick {
   private _overlayEl: HTMLElement | null = null;
   private _joystickBaseEl: HTMLElement | null = null;
   private _joystickKnobEl: HTMLElement | null = null;
+  private _onFootLeftEl: HTMLElement | null = null;
+  private _onFootButtonsEl: HTMLElement | null = null;
+  private _driveEnterBtnEl: HTMLButtonElement | null = null;
+  private _drivingLeftEl: HTMLElement | null = null;
+  private _drivingButtonsEl: HTMLElement | null = null;
 
   private _movePointerId: number | null = null;
   private _lookPointerId: number | null = null;
+  private _controlMode: ControlMode = "ON_FOOT";
 
   private _joystickStartX = 0;
   private _joystickStartY = 0;
@@ -41,14 +49,24 @@ export class VirtualJoystick {
   private _sprint = false;
   private _jump = false;
   private _interact = false;
+  private _interactVehicle = false;
+  private _steerLeft = false;
+  private _steerRight = false;
+  private _throttle = 0;
+  private _brake = 0;
+  private _handbrake = false;
   private _isVisible = false;
 
-  // Bound event handlers
+  private readonly _buttonPointers = new Map<HTMLElement, Set<number>>();
+  private readonly _buttonCleanup: (() => void)[] = [];
+
   private readonly _onLeftPointerDown: (e: PointerEvent) => void;
   private readonly _onRightPointerDown: (e: PointerEvent) => void;
   private readonly _onWindowPointerMove: (e: PointerEvent) => void;
   private readonly _onWindowPointerUp: (e: PointerEvent) => void;
   private readonly _onWindowPointerCancel: (e: PointerEvent) => void;
+  private readonly _onWindowBlur: () => void;
+  private readonly _onVisibilityChange: () => void;
 
   constructor(parentContainer: HTMLElement, config: Partial<VirtualJoystickConfig> = {}) {
     this._container = parentContainer;
@@ -59,6 +77,10 @@ export class VirtualJoystick {
     this._onWindowPointerMove = this.handlePointerMove.bind(this);
     this._onWindowPointerUp = this.handlePointerUp.bind(this);
     this._onWindowPointerCancel = this.handlePointerCancel.bind(this);
+    this._onWindowBlur = (): void => this.reset();
+    this._onVisibilityChange = (): void => {
+      if (document.hidden) this.reset();
+    };
 
     this.createUI();
   }
@@ -66,6 +88,46 @@ export class VirtualJoystick {
   private isTouchDevice(): boolean {
     if (typeof window === "undefined") return false;
     return "ontouchstart" in window || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+  }
+
+  private bindHoldButton(btn: HTMLButtonElement, onChange: (active: boolean) => void): void {
+    const pointers = new Set<number>();
+    this._buttonPointers.set(btn, pointers);
+
+    const release = (pointerId: number): void => {
+      if (!pointers.delete(pointerId)) return;
+      const active = pointers.size > 0;
+      btn.classList.toggle("active", active);
+      onChange(active);
+    };
+
+    const onDown = (e: PointerEvent): void => {
+      e.stopPropagation();
+      pointers.add(e.pointerId);
+      btn.classList.add("active");
+      onChange(true);
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Optional in synthetic tests
+      }
+    };
+    const onUp = (e: PointerEvent): void => {
+      e.stopPropagation();
+      release(e.pointerId);
+    };
+
+    btn.addEventListener("pointerdown", onDown);
+    btn.addEventListener("pointerup", onUp);
+    btn.addEventListener("pointercancel", onUp);
+    btn.addEventListener("lostpointercapture", onUp);
+
+    this._buttonCleanup.push(() => {
+      btn.removeEventListener("pointerdown", onDown);
+      btn.removeEventListener("pointerup", onUp);
+      btn.removeEventListener("pointercancel", onUp);
+      btn.removeEventListener("lostpointercapture", onUp);
+    });
   }
 
   private createUI(): void {
@@ -76,7 +138,7 @@ export class VirtualJoystick {
     overlay.className = "touch-controls-overlay";
     overlay.style.display = this._isVisible ? "block" : "none";
 
-    // 1. Left Zone: Locomotion Joystick Zone
+    // 1. On-Foot Left Zone: Locomotion Joystick
     const leftZone = document.createElement("div");
     leftZone.className = "touch-zone-left";
 
@@ -90,65 +152,147 @@ export class VirtualJoystick {
     leftZone.appendChild(joyBase);
     overlay.appendChild(leftZone);
 
+    this._onFootLeftEl = leftZone;
     this._joystickBaseEl = joyBase;
     this._joystickKnobEl = joyKnob;
 
-    // 2. Right Zone: Camera Look & Action Buttons
+    // 2. Driving Left Zone: Steering Buttons
+    const driveLeftZone = document.createElement("div");
+    driveLeftZone.className = "touch-driving-left";
+    driveLeftZone.style.display = "none";
+
+    const leftSteerBtn = document.createElement("button");
+    leftSteerBtn.className = "touch-btn touch-btn-steer-left";
+    leftSteerBtn.textContent = "LEFT";
+    leftSteerBtn.type = "button";
+    this.bindHoldButton(leftSteerBtn, (active) => {
+      this._steerLeft = active;
+    });
+
+    const rightSteerBtn = document.createElement("button");
+    rightSteerBtn.className = "touch-btn touch-btn-steer-right";
+    rightSteerBtn.textContent = "RIGHT";
+    rightSteerBtn.type = "button";
+    this.bindHoldButton(rightSteerBtn, (active) => {
+      this._steerRight = active;
+    });
+
+    driveLeftZone.append(leftSteerBtn, rightSteerBtn);
+    overlay.appendChild(driveLeftZone);
+    this._drivingLeftEl = driveLeftZone;
+
+    // 3. Right Zone: Camera Look & Mode-Aware Action Buttons
     const rightZone = document.createElement("div");
     rightZone.className = "touch-zone-right";
 
-    // Buttons Container
-    const btnContainer = document.createElement("div");
-    btnContainer.className = "touch-buttons-container";
+    // On-Foot Buttons
+    const onFootBtnContainer = document.createElement("div");
+    onFootBtnContainer.className = "touch-buttons-container";
 
-    // Sprint Button
+    const driveEnterBtn = document.createElement("button");
+    driveEnterBtn.className = "touch-btn touch-btn-drive";
+    driveEnterBtn.textContent = "DRIVE";
+    driveEnterBtn.type = "button";
+    driveEnterBtn.style.display = "none";
+    this.bindHoldButton(driveEnterBtn, (active) => {
+      this._interactVehicle = active;
+    });
+
     const sprintBtn = document.createElement("button");
     sprintBtn.className = "touch-btn touch-btn-sprint";
     sprintBtn.textContent = "RUN";
-    sprintBtn.setAttribute("type", "button");
-
-    sprintBtn.addEventListener("pointerdown", (e) => {
+    sprintBtn.type = "button";
+    const onSprintDown = (e: PointerEvent): void => {
       e.stopPropagation();
-      this._sprint = !this._sprint; // Toggle sprint state on touch
+      this._sprint = !this._sprint;
       sprintBtn.classList.toggle("active", this._sprint);
-    });
+    };
+    sprintBtn.addEventListener("pointerdown", onSprintDown);
+    this._buttonCleanup.push(() => sprintBtn.removeEventListener("pointerdown", onSprintDown));
 
-    // Jump Button
     const jumpBtn = document.createElement("button");
     jumpBtn.className = "touch-btn touch-btn-jump";
     jumpBtn.textContent = "JUMP";
-    jumpBtn.setAttribute("type", "button");
-
-    jumpBtn.addEventListener("pointerdown", (e) => {
-      e.stopPropagation();
-      this._jump = true;
-      jumpBtn.classList.add("active");
-    });
-    jumpBtn.addEventListener("pointerup", (e) => {
-      e.stopPropagation();
-      this._jump = false;
-      jumpBtn.classList.remove("active");
-    });
-    jumpBtn.addEventListener("pointercancel", (e) => {
-      e.stopPropagation();
-      this._jump = false;
-      jumpBtn.classList.remove("active");
+    jumpBtn.type = "button";
+    this.bindHoldButton(jumpBtn, (active) => {
+      this._jump = active;
     });
 
-    btnContainer.appendChild(sprintBtn);
-    btnContainer.appendChild(jumpBtn);
-    rightZone.appendChild(btnContainer);
+    onFootBtnContainer.append(driveEnterBtn, sprintBtn, jumpBtn);
+    rightZone.appendChild(onFootBtnContainer);
+    this._onFootButtonsEl = onFootBtnContainer;
+    this._driveEnterBtnEl = driveEnterBtn;
+
+    // Driving Buttons
+    const drivingBtnContainer = document.createElement("div");
+    drivingBtnContainer.className = "touch-buttons-container touch-driving-buttons";
+    drivingBtnContainer.style.display = "none";
+
+    const exitBtn = document.createElement("button");
+    exitBtn.className = "touch-btn touch-btn-exit";
+    exitBtn.textContent = "EXIT";
+    exitBtn.type = "button";
+    this.bindHoldButton(exitBtn, (active) => {
+      this._interactVehicle = active;
+    });
+
+    const hbkBtn = document.createElement("button");
+    hbkBtn.className = "touch-btn touch-btn-handbrake";
+    hbkBtn.textContent = "HBK";
+    hbkBtn.type = "button";
+    this.bindHoldButton(hbkBtn, (active) => {
+      this._handbrake = active;
+    });
+
+    const brakeBtn = document.createElement("button");
+    brakeBtn.className = "touch-btn touch-btn-brake";
+    brakeBtn.textContent = "BRAKE";
+    brakeBtn.type = "button";
+    this.bindHoldButton(brakeBtn, (active) => {
+      this._brake = active ? 1 : 0;
+    });
+
+    const gasBtn = document.createElement("button");
+    gasBtn.className = "touch-btn touch-btn-gas";
+    gasBtn.textContent = "GAS";
+    gasBtn.type = "button";
+    this.bindHoldButton(gasBtn, (active) => {
+      this._throttle = active ? 1 : 0;
+    });
+
+    drivingBtnContainer.append(exitBtn, hbkBtn, brakeBtn, gasBtn);
+    rightZone.appendChild(drivingBtnContainer);
+    this._drivingButtonsEl = drivingBtnContainer;
+
     overlay.appendChild(rightZone);
-
     this._container.appendChild(overlay);
     this._overlayEl = overlay;
 
-    // Attach pointer listeners
     leftZone.addEventListener("pointerdown", this._onLeftPointerDown);
     rightZone.addEventListener("pointerdown", this._onRightPointerDown);
     window.addEventListener("pointermove", this._onWindowPointerMove);
     window.addEventListener("pointerup", this._onWindowPointerUp);
     window.addEventListener("pointercancel", this._onWindowPointerCancel);
+    window.addEventListener("blur", this._onWindowBlur);
+    document.addEventListener("visibilitychange", this._onVisibilityChange);
+  }
+
+  public setControlMode(mode: ControlMode): void {
+    if (this._controlMode === mode) return;
+    this._controlMode = mode;
+    this.resetMotionInputs();
+
+    const driving = mode === "DRIVING" || mode === "ENTERING_VEHICLE";
+    if (this._onFootLeftEl) this._onFootLeftEl.style.display = driving ? "none" : "block";
+    if (this._onFootButtonsEl) this._onFootButtonsEl.style.display = driving ? "none" : "flex";
+    if (this._drivingLeftEl) this._drivingLeftEl.style.display = driving ? "flex" : "none";
+    if (this._drivingButtonsEl) this._drivingButtonsEl.style.display = driving ? "flex" : "none";
+  }
+
+  public setVehiclePromptVisible(visible: boolean): void {
+    if (this._driveEnterBtnEl) {
+      this._driveEnterBtnEl.style.display = visible ? "flex" : "none";
+    }
   }
 
   private handleLeftPointerDown(e: PointerEvent): void {
@@ -199,7 +343,7 @@ export class VirtualJoystick {
       }
 
       this._moveX = dx / this._config.maxRadius;
-      this._moveY = -dy / this._config.maxRadius; // Up is forward
+      this._moveY = -dy / this._config.maxRadius;
     } else if (e.pointerId === this._lookPointerId) {
       const dx = e.clientX - this._lookLastX;
       const dy = e.clientY - this._lookLastY;
@@ -259,26 +403,61 @@ export class VirtualJoystick {
     return this._interact;
   }
 
+  public get interactVehicle(): boolean {
+    return this._interactVehicle;
+  }
+
+  public get throttle(): number {
+    return this._throttle;
+  }
+
+  public get brake(): number {
+    return this._brake;
+  }
+
+  public get steer(): number {
+    return (this._steerRight ? 1 : 0) - (this._steerLeft ? 1 : 0);
+  }
+
+  public get handbrake(): boolean {
+    return this._handbrake;
+  }
+
   public update(): void {
-    // Reset frame look accumulators after consumption
     this._lookDeltaX = 0;
     this._lookDeltaY = 0;
   }
 
-  public reset(): void {
+  private resetMotionInputs(): void {
     this._movePointerId = null;
-    this._lookPointerId = null;
     this._moveX = 0;
     this._moveY = 0;
-    this._lookDeltaX = 0;
-    this._lookDeltaY = 0;
     this._jump = false;
+    this._interact = false;
+    this._interactVehicle = false;
+    this._steerLeft = false;
+    this._steerRight = false;
+    this._throttle = 0;
+    this._brake = 0;
+    this._handbrake = false;
+
+    for (const [el, ptrs] of this._buttonPointers) {
+      ptrs.clear();
+      el.classList.remove("active");
+    }
     if (this._joystickBaseEl) {
       this._joystickBaseEl.style.display = "none";
     }
     if (this._joystickKnobEl) {
       this._joystickKnobEl.style.transform = `translate(0px, 0px)`;
     }
+  }
+
+  public reset(): void {
+    this._lookPointerId = null;
+    this._lookDeltaX = 0;
+    this._lookDeltaY = 0;
+    this.resetMotionInputs();
   }
 
   public setVisible(visible: boolean): void {
@@ -292,6 +471,11 @@ export class VirtualJoystick {
     window.removeEventListener("pointermove", this._onWindowPointerMove);
     window.removeEventListener("pointerup", this._onWindowPointerUp);
     window.removeEventListener("pointercancel", this._onWindowPointerCancel);
+    window.removeEventListener("blur", this._onWindowBlur);
+    document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    for (const cleanup of this._buttonCleanup) cleanup();
+    this._buttonCleanup.length = 0;
+    this._buttonPointers.clear();
     if (this._overlayEl) {
       this._overlayEl.remove();
       this._overlayEl = null;

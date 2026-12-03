@@ -62,6 +62,26 @@ export class ThirdPersonCamera {
     return this._currentDistance;
   }
 
+  public get lookTarget(): Readonly<Vector3> {
+    return this._lookTarget;
+  }
+
+  /**
+   * Synchronizes camera state seamlessly from another camera (e.g. on vehicle exit).
+   */
+  public syncFromCamera(source: TargetCamera, yaw: number, pitch = 0.28): void {
+    this._yaw = yaw;
+    this._pitch = Math.max(this._config.minPitch, Math.min(this._config.maxPitch, pitch));
+    this._camera.position.copyFrom(source.position);
+    this._lookTarget.copyFrom(source.getTarget());
+    this._camera.setTarget(this._lookTarget);
+    this._camera.fov = this._config.fov;
+    this._currentDistance = Math.max(
+      this._config.minDistance,
+      Math.min(this._config.defaultDistance, Vector3.Distance(this._lookTarget, this._camera.position))
+    );
+  }
+
   /**
    * Snaps camera directly behind character (useful at scene init).
    */

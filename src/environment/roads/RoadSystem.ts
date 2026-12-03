@@ -1,3 +1,4 @@
+import { StaticColliderFactory } from "../../physics/StaticColliderFactory";
 import { Scene } from "@babylonjs/core/scene";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -16,7 +17,7 @@ export class RoadSystem {
   private readonly _materials: MaterialLibrary;
   private readonly _root: TransformNode;
 
-  constructor(scene: Scene, materials: MaterialLibrary) {
+  constructor(scene: Scene, materials: MaterialLibrary, private readonly colliders: StaticColliderFactory) {
     this._scene = scene;
     this._materials = materials;
     this._root = new TransformNode("roads_root", this._scene);
@@ -44,6 +45,7 @@ export class RoadSystem {
     ground.position.y = -0.05;
     ground.material = this._materials.get("concrete");
     ground.parent = this._root;
+    this.colliders.register(ground);
   }
 
   /**
@@ -59,6 +61,7 @@ export class RoadSystem {
     mainAvenue.position.set(0, 0, 0);
     mainAvenue.material = this._materials.get("asphalt");
     mainAvenue.parent = this._root;
+    this.colliders.register(mainAvenue);
 
     // Side Street (branches East: X from 4.5 to 24.5, Z from 4 to 12)
     const sideStreet = MeshBuilder.CreateGround(
@@ -69,6 +72,7 @@ export class RoadSystem {
     sideStreet.position.set(14.5, 0, 8);
     sideStreet.material = this._materials.get("asphalt");
     sideStreet.parent = this._root;
+    this.colliders.register(sideStreet);
   }
 
   /**
@@ -88,6 +92,7 @@ export class RoadSystem {
     westSidewalk.position.set(-6.5, 0.09, 0);
     westSidewalk.material = sidewalkMat;
     westSidewalk.parent = this._root;
+    this.colliders.register(westSidewalk);
 
     // West Curb bevel line along road edge
     const westCurb = MeshBuilder.CreateBox(
@@ -98,6 +103,7 @@ export class RoadSystem {
     westCurb.position.set(-4.6, 0.1, 0);
     westCurb.material = curbMat;
     westCurb.parent = this._root;
+    this.colliders.register(westCurb);
 
     // --- East Sidewalk South Section (Z: -36 to 4) ---
     const eastSidewalkSouth = MeshBuilder.CreateBox(
@@ -108,6 +114,7 @@ export class RoadSystem {
     eastSidewalkSouth.position.set(6.5, 0.09, -16);
     eastSidewalkSouth.material = sidewalkMat;
     eastSidewalkSouth.parent = this._root;
+    this.colliders.register(eastSidewalkSouth);
 
     const eastCurbSouth = MeshBuilder.CreateBox(
       "curb_east_south",
@@ -117,6 +124,7 @@ export class RoadSystem {
     eastCurbSouth.position.set(4.6, 0.1, -16);
     eastCurbSouth.material = curbMat;
     eastCurbSouth.parent = this._root;
+    this.colliders.register(eastCurbSouth);
 
     // --- East Sidewalk North Section (Z: 12 to 36) ---
     const eastSidewalkNorth = MeshBuilder.CreateBox(
@@ -127,6 +135,7 @@ export class RoadSystem {
     eastSidewalkNorth.position.set(6.5, 0.09, 24);
     eastSidewalkNorth.material = sidewalkMat;
     eastSidewalkNorth.parent = this._root;
+    this.colliders.register(eastSidewalkNorth);
 
     const eastCurbNorth = MeshBuilder.CreateBox(
       "curb_east_north",
@@ -136,6 +145,7 @@ export class RoadSystem {
     eastCurbNorth.position.set(4.6, 0.1, 24);
     eastCurbNorth.material = curbMat;
     eastCurbNorth.parent = this._root;
+    this.colliders.register(eastCurbNorth);
 
     // --- Side Street Sidewalks (South and North of side street) ---
     // South side street sidewalk (X: 8.5 to 24.5, Z: 0.5 to 4.0)
@@ -147,6 +157,7 @@ export class RoadSystem {
     sideStreetSidewalkSouth.position.set(16.5, 0.09, 2.25);
     sideStreetSidewalkSouth.material = sidewalkMat;
     sideStreetSidewalkSouth.parent = this._root;
+    this.colliders.register(sideStreetSidewalkSouth);
 
     const sideStreetCurbSouth = MeshBuilder.CreateBox(
       "curb_side_south",
@@ -156,6 +167,7 @@ export class RoadSystem {
     sideStreetCurbSouth.position.set(16.5, 0.1, 4.1);
     sideStreetCurbSouth.material = curbMat;
     sideStreetCurbSouth.parent = this._root;
+    this.colliders.register(sideStreetCurbSouth);
 
     // North side street sidewalk (X: 8.5 to 24.5, Z: 12.0 to 15.5)
     const sideStreetSidewalkNorth = MeshBuilder.CreateBox(
@@ -166,6 +178,7 @@ export class RoadSystem {
     sideStreetSidewalkNorth.position.set(16.5, 0.09, 13.75);
     sideStreetSidewalkNorth.material = sidewalkMat;
     sideStreetSidewalkNorth.parent = this._root;
+    this.colliders.register(sideStreetSidewalkNorth);
 
     const sideStreetCurbNorth = MeshBuilder.CreateBox(
       "curb_side_north",
@@ -175,6 +188,7 @@ export class RoadSystem {
     sideStreetCurbNorth.position.set(16.5, 0.1, 11.9);
     sideStreetCurbNorth.material = curbMat;
     sideStreetCurbNorth.parent = this._root;
+    this.colliders.register(sideStreetCurbNorth);
   }
 
   /**
@@ -366,10 +380,11 @@ export class RoadSystem {
       { width: rampLength, height: rampThickness, depth: rampWidth },
       this._scene
     );
-    ramp.rotation.z = -rampAngle;
+    ramp.rotation.z = rampAngle;
     ramp.position.set(21.05, 0.90, 8.0);
     ramp.material = this._materials.get("concrete");
     ramp.parent = this._root;
+    this.colliders.register(ramp);
 
     // Small elevated landing platform at the top of the ramp (height 1.80m)
     const landing = MeshBuilder.CreateBox(
@@ -380,6 +395,7 @@ export class RoadSystem {
     landing.position.set(24.1, 0.90, 8.0);
     landing.material = this._materials.get("concrete");
     landing.parent = this._root;
+    this.colliders.register(landing);
   }
 
   public dispose(): void {

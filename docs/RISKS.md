@@ -3,7 +3,7 @@
 > **Document Type:** Technical & Operational Risk Register  
 > **Status:** Active Project Governance  
 > **Repository Location:** `/docs/RISKS.md`  
-> **Last Verified Date:** 2026-11-04  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -49,8 +49,12 @@ Before any 3D model, sound sample, or texture is added to the repository:
 - **RSK-005 (Rendering Fallback):** Headless Chrome CDP testing verified both WebGPU (`WebGPUEngine`) and WebGL 2 fallback (`Engine` with `webglVersion >= 2`) delivering locked 60 FPS.
 
 ### Phase 3 Validation (Task 004 — 2026-11-18)
-- **RSK-001 (Memory Stability under Dynamic Locomotion):** Empirical sustained 60-second headless Chrome stress test with continuous simulated character movement and camera orbiting showed a flat JS heap (15.7 MB to 14.3 MB, delta -1.4 MB) and locked 60 FPS. Zero in-loop allocations in character controller and camera confirmed.
+- **RSK-001 (Memory Stability under Dynamic Locomotion):** Empirical sustained 60-second headless Chrome stress test with continuous simulated character movement and camera orbiting showed a flat JS heap (15.7 MB to 14.3 MB, delta -1.4 MB) and locked 60 FPS.
 - **RSK-009 (Input & Mobile Touch Latency):** Decoupled `InputService` with unified diagonal normalization ($\le 1.0$), pointer lock integration, stuck-key mitigation on window blur/visibility loss, and responsive multi-touch `VirtualJoystick` with `touch-action: none` and independent `pointerId` tracking.
-- **Kinematic Locomotion & Geometry Tunneling:** Downward raycast starting at $Y + stepUpHeight + 0.1$ ($0.35m$) safely navigates $0.18m$ curbs and sidewalks. Walkable slope normal checks ($N_y \ge \cos(30^\circ) = 0.866$) and horizontal wall sliding with tangent velocity projection prevent obstacle penetration or slope sliding.
-- **Camera Obstruction Avoidance:** Dedicated spring-arm camera with raycast obstruction probe against static obstacles (`bld_*`, `shell_*`, `parapet_*`) provides rapid collision pull-in and smooth distance recovery, preventing geometry clipping into building interiors.
+
+### Phase 4 Validation (Task 005 — 2026-12-02)
+- **RSK-002 & RSK-007 (Havok WASM 60 Hz & Body Sleeping):** Fixed 60 Hz accumulator in `PhysicsManager` (`maxSubStepsPerFrame = 4`, `scene.physicsEnabled = false`, tab-suspension accumulator reset) runs at 0.10–0.40 ms per step in normal gameplay. Under 50-box dynamic stress testing, active physics step peaked at 1.20 ms and dropped to 0.30–0.40 ms once all 50 bodies settled and entered Havok `ActivationState.INACTIVE` sleep within ~1.8s. Note: spawning 50 un-instanced meshes in a single frame causes a brief ~0.8s startup FPS dip (8–26 FPS) before recovering to 60 FPS.
+- **RSK-001 (Sustained Physics Memory):** 60-second (18.3 MB -> 15.8 MB, delta -2.5 MB) and full 600-second / 10-minute (28.2 MB -> 17.6 MB, delta -10.6 MB, stabilizing at 15.1–18.3 MB) sustained Havok physics + player locomotion runs maintained locked 60 FPS with 0.00–0.30 ms physics step time.
+- **RSK-005 (Dual Backend Physics Parity):** `test:physics` (30 assertions) and `test:browser` passed identically on both WebGPU and WebGL 2, plus production WASM MIME verification and WASM load-failure `.error-card` recovery check.
+- **Remaining Risks for Phase 5:** Thin-instanced decorative street props (`PropFactory`) currently have no physics colliders; vehicle collision behavior against sidewalk furniture must be evaluated before Phase 5 vehicles drive onto sidewalks. Physical iOS/Android validation remains `[UNVERIFIED]`.
 

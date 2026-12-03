@@ -1,10 +1,10 @@
 # System Architecture Specification — Vice-City Engine
 
 > **Document Type:** Software & Engine Architecture  
-> **Status:** Engine Bootstrapper `[VERIFIED]` / Architecture Baseline `[PROPOSED]`  
+> **Status:** Core, Environment, Input, Camera, Player & Havok Physics V2 `[VERIFIED]` / Downstream Subsystems `[PROPOSED]`  
 > **Target Platform:** Web (Desktop & Mobile)  
-> **Primary Technologies:** TypeScript, Babylon.js, WebGPU / WebGL 2, Havok Physics V2  
-> **Last Verified Date:** 2026-11-18  
+> **Primary Technologies:** TypeScript, Babylon.js (`9.35.0`), WebGPU / WebGL 2, Havok Physics V2 (`1.3.14`)  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -133,33 +133,31 @@ graph TD
 
 ---
 
-## 4. Main Game Loop & Execution Order
+## 4. Main Game Loop & Execution Order `[VERIFIED]`
 
-To eliminate simulation stuttering and ensure deterministic collision results across varying frame rates, the game loop cleanly separates rendering ticks from physics ticks:
+To eliminate simulation stuttering and ensure deterministic collision results across varying frame rates, `main.ts` coordinates rendering and fixed-step physics cleanly:
 
 ```text
-Every Frame (requestAnimationFrame):
+Every Frame (requestAnimationFrame / engine.runRenderLoop):
 │
-├── 1. Read Raw DOM Inputs & Update InputService (Axes, Buttons)
-├── 2. Step Physics Simulation (Havok fixed timestep @ 60 Hz)
-├── 3. Update Spatial Grid & Stream Nearby Chunks
-├── 4. Update Active Entities (Player, Vehicles, NPC AI)
-├── 5. Update Camera Rig (Follow position, spring-arm collision probe)
-├── 6. Update Audio Listener Position & Sound Emitters
-├── 7. Dispatch UI State Updates (Speedometer, Mini-map coordinates)
-└── 8. Render Babylon.js Scene (Babylon scene.render())
+├── 1. Read Raw DOM Inputs & Update InputService (Axes, Buttons, Touch Look)
+├── 2. Advance PhysicsManager Fixed Accumulator (60 Hz = 1/60 s, max 4 substeps)
+│      ├── 2a. PlayerController.update(1/60, inputState, camera.yaw)
+│      └── 2b. HavokPlugin.executeStep(1/60, physicsEngine.getBodies())
+├── 3. Update ThirdPersonCamera Rig (Orbit, CameraProbe before & after damping)
+├── 4. Dispatch Telemetry State (FPS, frame time, physics bodies/step, heap, player)
+└── 5. Render Babylon.js Scene (scene.render() with scene.physicsEnabled = false)
 ```
 
-### Deterministic Physics Ticking:
-Havok Physics V2 runs using an internal sub-step accumulator:
+### Fixed-Timestep Physics Stepping:
+`PhysicsManager` (`src/physics/PhysicsManager.ts`) disables Babylon's automatic per-frame stepping (`scene.physicsEnabled = false`) to prevent double-stepping and runs a bounded 60 Hz accumulator:
 ```typescript
-havokPlugin.setTimeStep(1 / 60); // Deterministic 60 Hz simulation
-scene.onBeforeRenderObservable.add(() => {
-    const deltaTime = scene.getEngine().getDeltaTime() / 1000.0;
-    // Cap maximum delta time to prevent "spiral of death" during lag spikes
-    const clampedDelta = Math.min(deltaTime, 0.1);
-    // Entity logic updates here
-});
+engine.setTimeStep(1 / 60);
+scene.physicsEnabled = false;
+// On each render frame:
+physics.advance(dt, (fixedDt) => player.update(fixedDt, input.getState(), camera.yaw));
+// On document.hidden or GPU context loss:
+physics.suspend(); // zeroes accumulator to prevent catch-up bursts
 ```
 
 ---
@@ -187,33 +185,32 @@ flowchart LR
 
 ---
 
-## 6. Camera Architecture & Obstacle Avoidance (Phase 3 Verified) `[VERIFIED]`
+## 6. Camera Architecture & Obstacle Avoidance (Phase 4 Verified) `[VERIFIED]`
 
-The camera system uses a dedicated **Spring-Arm Third-Person Camera Controller** (`src/camera/ThirdPersonCamera.ts`):
+The camera system uses a dedicated **Volumetric Spring-Arm Third-Person Camera Controller** (`src/camera/ThirdPersonCamera.ts` + `src/physics/CameraProbe.ts`):
 
 1. **Target Attachment:** Binds smoothly to an anchor node (`Vector3`) focused at character eye/chest height ($Y + 1.45m$).
-2. **Spherical Coordinate Orbit:** Yaw and pitch are modulated by mouse, gamepad, or touch look inputs, with pitch clamped between $-20^\circ$ (looking upward) and $+65^\circ$ (looking downward) and yaw wrapped in $[-\pi, \pi]$.
-3. **Collision / Occlusion Raycast:** A continuous spring-arm raycast (`Ray`) probes from the character focus anchor back toward the camera position against static obstacle geometry (`bld_*`, `parapet_*`).
-4. **Instant Wall Shortening:** When an obstruction is detected, the arm immediately shortens to `hit.distance - collisionCushion` ($0.25m$), completely eliminating geometry clipping into building interiors.
-5. **Smooth Recovery:** When the camera clears the wall, distance smoothly expands back to default follow distance ($4.2m$) via exponential damping.
-6. **Zero Allocations:** All rays and position vectors are pre-allocated class members.
+2. **Spherical Coordinate Orbit:** Yaw and pitch are modulated by mouse, gamepad, or touch look inputs, with pitch clamped between $-0.15\text{ rad}$ ($\approx -8.6^\circ$, looking slightly upward) and $+1.35\text{ rad}$ ($\approx +77.3^\circ$, looking downward) and yaw wrapped in $[-\pi, \pi]$.
+3. **Volumetric Collision Probe:** `CameraProbe` sweeps a `0.25m` `PhysicsShapeSphere` (`CollisionLayers.camera` colliding only with `CollisionLayers.world`) via `HavokPlugin.shapeCast`, ignoring the player capsule and dynamic props.
+4. **Prompt Pull-In & Post-Damping Clamping:** When blocked, target distance pulls in immediately; `probe.constrain(anchor, camera.position)` re-validates the post-damping camera position every frame so smoothing never moves the camera through walls or ground.
+5. **Consistent Reset & Smooth Recovery:** `resetToAnchor` initializes `_lookTarget` alongside camera position, and distance recovers via exponential damping when obstructions clear.
 
 ---
 
-## 6.1 Kinematic Character Controller & Procedural Model (Phase 3 Baseline) `[VERIFIED]`
+## 6.1 Havok Physics-Driven Character Controller & Procedural Model (Phase 4 Verified) `[VERIFIED]`
 
-Character locomotion is decoupled into visual presentation and kinematic movement:
+Character locomotion is decoupled into visual presentation and Havok capsule simulation:
 
 ```mermaid
 graph TD
     Input[InputService State] --> Controller[PlayerController]
     Camera[ThirdPersonCamera Yaw] --> Controller
-    Scene[Babylon Scene Geometry] --> Controller
+    Havok[PhysicsCharacterController + CharacterStep] --> Controller
     
     Controller --> MoveCalc[Camera-Relative Velocity Calculation]
-    Controller --> WallSlide[Horizontal Wall Slide Raycast & Tangent Projection]
-    Controller --> StepCheck[Vertical Ground / Curb Step-Up 0.18m Raycast]
-    Controller --> SlopeCheck[Walkable Slope Normal Evaluation <= 30 deg]
+    Controller --> Support[checkSupportToRef + isJumping Slope Grounding]
+    Controller --> Integrate[Capsule Integrate: Wall Slide, Dynamic Push, 30 deg Slope]
+    Controller --> StepAssist[CharacterStep: Vertical Lift over 0.18m Curbs]
     Controller --> FSM[7-State Finite State Machine: IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND]
     
     Controller --> Character[PlayerCharacter: Procedural Retro Model]
@@ -221,36 +218,40 @@ graph TD
     Character --> SwingAnim[Contra-lateral Limb Swing Animation]
 ```
 
-- **Clean Decoupling:** `PlayerController` manipulates a root `TransformNode`. The stylized procedural character (`PlayerCharacter`) attaches to this transform and can be replaced with a glTF 2.0 / GLB skeletal mesh in future phases without rewriting controller kinematics.
-- **Curb Step-Up:** Ground raycast starts at $Y + 0.25m$, effortlessly stepping up $0.18m$ curbs and sidewalks.
-- **Slope Walkability:** Surfaces with normal $N_y \ge \cos(30^\circ) = 0.866$ are climbed smoothly, while steeper obstacles are treated as walls.
-- **Horizontal Obstacle Sliding:** Forward raycast at waist height detects walls and projects velocity along the surface tangent: $\vec{v}_{\parallel} = \vec{v} - \hat{n}(\vec{v} \cdot \hat{n})$.
-- **Zero In-Loop Allocations:** Pre-allocated scratch vectors (`_scratchTargetVel`, `_scratchDisp`, `_groundRay`, `_forwardRay`) eliminate garbage collection overhead.
+- **Clean Decoupling:** `PlayerController` drives a `PhysicsCharacterController` capsule (`height: 1.80m`, `radius: 0.25m`, `characterMass: 70`, `characterStrength: 500`) and syncs `PlayerCharacter.rootNode`, keeping visuals replaceable with future glTF 2.0 / GLB skeletal meshes.
+- **Curb Traversal:** `CharacterStep` performs 3-phase full-capsule sweeps (up, forward, down) when horizontal progress is impeded on grounded approach, validating a static `CollisionLayers.world` landing surface and lifting vertically over $0.18m$–$0.20m$ curbs.
+- **Slope Walkability & Grounding:** `maxSlopeCosine = cos(30° + 0.001 rad)` climbs the 30° test ramp cleanly; explicit `isJumping` tracking prevents positive slope-tangent $V_y$ from falsely ungrounding the character.
+- **No Floor Clamping:** Grounding relies strictly on Havok `checkSupportToRef`, with only an emergency out-of-world respawn at $Y < -20$.
 
 ---
 
-## 7. Physics Architecture (Havok Physics V2)
+## 7. Physics Architecture (Havok Physics V2) `[VERIFIED]`
 
-Babylon.js Physics V2 is powered by the `@babylonjs/havok` WebAssembly engine:
+Babylon.js Physics V2 is powered by `@babylonjs/havok` `1.3.14` (`HavokPhysics-BqNY-4N9.wasm`):
 
 ```mermaid
 graph TD
-    HavokWASM["@babylonjs/havok (WASM)"] --> HavokPlugin["HavokPlugin (Babylon Core)"]
-    HavokPlugin --> PhysicsEngine["Scene Physics V2 Engine"]
-    PhysicsEngine --> StaticBodies["Static Environment Meshes (Mesh Shapes)"]
-    PhysicsEngine --> DynamicBodies["Dynamic Rigid Bodies (Boxes, Spheres, Convex Hulls)"]
-    PhysicsEngine --> CharacterCtrl["PhysicsCharacterController (Capsule)"]
-    PhysicsEngine --> VehicleRig["Vehicle Raycast / Joint Rig"]
+    HavokWASM["@babylonjs/havok 1.3.14 (WASM)"] --> HavokPlugin["HavokPlugin (Babylon Core 9.35.0)"]
+    HavokPlugin --> PhysicsMgr["PhysicsManager (60 Hz Accumulator, Gravity -14 m/s^2)"]
+    PhysicsMgr --> StaticBodies["StaticColliderFactory (22 Simplified Box Bodies)"]
+    PhysicsMgr --> DynamicBodies["DynamicPropFactory (Crates, Barrels, Cones, 50-Box Stress)"]
+    PhysicsMgr --> CharacterCtrl["PhysicsCharacterController (Capsule) + CharacterStep"]
+    PhysicsMgr --> CameraProbe["CameraProbe (0.25m Sphere ShapeCast)"]
+    PhysicsMgr -.-> VehicleRig["Phase 5: Vehicle Raycast Rig (CollisionLayers.vehicle)"]
 ```
 
-### Collision Filtering Layers:
-To ensure high simulation performance, collision filters are partitioned via bitmasks:
-- `Layer 0 (0x0001):` Static World Geometry (Roads, Buildings, Curbs)
-- `Layer 1 (0x0002):` Player Character Capsule
-- `Layer 2 (0x0004):` Vehicles (Drivable & Traffic)
-- `Layer 3 (0x0008):` Dynamic Props (Barrels, Crates, Street Signs)
-- `Layer 4 (0x0010):` Interaction Triggers (Vehicle Doors, Mission Checkpoints)
-- `Layer 5 (0x0020):` Pedestrian NPCs
+### Collision Filtering Layers (`src/physics/CollisionLayers.ts`):
+- `world (1 / 0x0001)`: Static environment colliders (`WORLD_MASK = player | dynamic | vehicle | npc | camera`).
+- `player (2 / 0x0002)`: Player capsule (`PLAYER_MASK = world | dynamic`). Never collides with self or camera.
+- `dynamic (4 / 0x0004)`: Dynamic interactive props (`DYNAMIC_MASK = world | player | dynamic | vehicle`).
+- `vehicle (8 / 0x0008)`: Reserved for Phase 5 drivable vehicles.
+- `npc (16 / 0x0010)`: Reserved for Phase 6 pedestrian NPCs.
+- `trigger (32 / 0x0020)`: Reserved for future interaction/mission triggers.
+- `camera (64 / 0x0040)`: Volumetric camera probe (`CAMERA_MASK = world`).
+
+### Static vs Non-Collidable Geometry:
+- **Collidable (`StaticColliderFactory`):** Ground foundation, main road, side street, 5 sidewalks, 5 curbs, 30° ramp, landing platform, and 7 building main shells (`22` static `PhysicsShapeBox` bodies).
+- **Non-Collidable:** Road markings, building decorative trims (plinths, shopfront glass, awnings, sills, lintels, cornices, balconies, parapets, rooftop utilities), and thin-instanced street props (`PropFactory`).
 
 ---
 
@@ -342,11 +343,12 @@ export function registerContextLossHandlers(engine: AbstractEngine, scene: Scene
 
 ---
 
-## 12. Performance Telemetry & Instrumentation
+## 12. Performance Telemetry & Instrumentation `[VERIFIED]`
 
-The engine incorporates a non-intrusive runtime telemetry collector:
-- **`engine.getFps()`**: Real-time frames per second.
-- **`scene.getEngine().drawCalls`**: Total draw calls dispatched in current frame.
+The engine incorporates a non-intrusive runtime telemetry collector (`src/ui/Telemetry.ts`):
+- **`engine.getFps()` & 60-Frame Circular Buffer**: Instantaneous FPS, 60-frame rolling average FPS, and avg/max frame time (ms).
 - **`scene.getActiveMeshes().length`**: Number of meshes passing frustum culling.
-- **`performance.memory?.usedJSHeapSize`**: Active JS heap footprint (Chromium).
-- Real-time display available via diagnostic overlay toggled by `F3` key.
+- **`physics.getBodyCounts()` & `physics.stepMilliseconds`**: Static/dynamic Havok body counts and per-step CPU time (ms).
+- **`performance.memory?.usedJSHeapSize`**: Active JS heap footprint (Chromium only; never presented as GPU/WASM memory).
+- **Draw Calls**: Reported only if exposed by the active engine (`N/A` on WebGPU/current Babylon Engine).
+- **Physics Debug Inspector (`src/physics/PhysicsDebug.ts`)**: Optional `F4` toggle for `PhysicsViewer` collider shapes and player capsule wireframe (`OFF` by default).

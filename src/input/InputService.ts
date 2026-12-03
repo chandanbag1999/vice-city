@@ -49,7 +49,7 @@ export class InputService {
     // 1. Update all underlying devices
     this._keyboardMouse.update(deltaTime);
     this._gamepad.update(deltaTime);
-    this._touch.update(deltaTime);
+
 
     // 2. Aggregate movement axes
     let rawX = this._keyboardMouse.moveX + this._gamepad.moveX + this._touch.moveX;
@@ -72,6 +72,8 @@ export class InputService {
     // 3. Aggregate look rotation deltas
     this._state.lookX = this._keyboardMouse.lookX + this._gamepad.lookX + this._touch.lookX;
     this._state.lookY = this._keyboardMouse.lookY + this._gamepad.lookY + this._touch.lookY;
+
+    this._touch.update(deltaTime);
 
     // 4. Aggregate action triggers
     this._state.sprint =

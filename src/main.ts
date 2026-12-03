@@ -1,12 +1,6 @@
 import { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { Scene } from "@babylonjs/core/scene";
-import { type Observer } from "@babylonjs/core/Misc/observable";
 import { EngineFactory } from "./core/EngineFactory";
 import { createCityScene } from "./scene/createCityScene";
-import { EnvironmentManager } from "./environment/EnvironmentManager";
-import { PlayerController } from "./player/PlayerController";
-import { ThirdPersonCamera } from "./camera/ThirdPersonCamera";
-import { InputService } from "./input/InputService";
 import { Telemetry } from "./ui/Telemetry";
 
 /**
@@ -25,7 +19,7 @@ function displayFatalError(appContainer: HTMLElement, errorMsg: string): void {
 
   const errorTitle = document.createElement("div");
   errorTitle.className = "error-title";
-  errorTitle.textContent = "Graphics Initialization Failed";
+  errorTitle.textContent = "Game Initialization Failed";
 
   const errorMessage = document.createElement("div");
   errorMessage.className = "error-message";
@@ -36,7 +30,7 @@ function displayFatalError(appContainer: HTMLElement, errorMsg: string): void {
   const guidance = document.createElement("p");
   guidance.style.marginTop = "12px";
   guidance.textContent =
-    "Please verify that hardware acceleration is enabled in your browser settings and your graphics drivers are up to date.";
+    "Reload to retry. Graphics and Havok physics must both initialize before gameplay can start.";
 
   errorMessage.appendChild(techDetail);
   errorMessage.appendChild(guidance);
@@ -55,184 +49,60 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
-  // Lifecycle state tracking for clean, idempotent disposal on failure or teardown
   let engine: AbstractEngine | null = null;
-  let scene: Scene | null = null;
-  let environment: EnvironmentManager | null = null;
-  let player: PlayerController | null = null;
-  let camera: ThirdPersonCamera | null = null;
-  let input: InputService | null = null;
+  let city: Awaited<ReturnType<typeof createCityScene>> | null = null;
   let telemetry: Telemetry | null = null;
-  let toastEl: HTMLElement | null = null;
-  let handleResize: (() => void) | null = null;
-  let contextLostObserver: Observer<AbstractEngine> | null = null;
-  let contextRestoredObserver: Observer<AbstractEngine> | null = null;
-  let isCleanedUp = false;
-
-  const cleanup = (): void => {
-    if (isCleanedUp) return;
-    isCleanedUp = true;
-
-    if (toastEl) {
-      toastEl.remove();
-      toastEl = null;
-    }
-
-    if (handleResize) {
-      window.removeEventListener("resize", handleResize);
-      handleResize = null;
-    }
-
-    if (engine) {
-      if (contextLostObserver) {
-        engine.onContextLostObservable.remove(contextLostObserver);
-        contextLostObserver = null;
-      }
-      if (contextRestoredObserver) {
-        engine.onContextRestoredObservable.remove(contextRestoredObserver);
-        contextRestoredObserver = null;
-      }
-      try {
-        engine.stopRenderLoop();
-      } catch (_) {}
-    }
-
-    if (telemetry) {
-      try {
-        telemetry.dispose();
-      } catch (_) {}
-      telemetry = null;
-    }
-
-    if (camera) {
-      try {
-        camera.dispose();
-      } catch (_) {}
-      camera = null;
-    }
-
-    if (player) {
-      try {
-        player.dispose();
-      } catch (_) {}
-      player = null;
-    }
-
-    if (input) {
-      try {
-        input.dispose();
-      } catch (_) {}
-      input = null;
-    }
-
-    if (environment) {
-      try {
-        environment.dispose();
-      } catch (_) {}
-      environment = null;
-    }
-
-    if (scene) {
-      try {
-        scene.dispose();
-      } catch (_) {}
-      scene = null;
-    }
-
-    if (engine) {
-      try {
-        engine.dispose();
-      } catch (_) {}
-      engine = null;
-    }
+  let disposed = false;
+  let suspended = document.hidden;
+  const resize = (): void => { engine?.resize(); };
+  const visibility = (): void => {
+    suspended = document.hidden;
+    city?.input.reset();
+    city?.physics.suspend();
   };
-
-  // Register teardown listener
-  window.addEventListener("beforeunload", cleanup);
-
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    window.removeEventListener("resize", resize);
+    window.removeEventListener("beforeunload", cleanup);
+    document.removeEventListener("visibilitychange", visibility);
+    engine?.stopRenderLoop();
+    telemetry?.dispose();
+    city?.dispose();
+    engine?.dispose();
+  };
   try {
-    console.info("[Bootstrap] Initializing Vice-City Rendering Engine...");
-
-    // 1. Initialize rendering engine (WebGPU with WebGL 2 fallback)
-    const initResult = await EngineFactory.create(canvas, {
-      antialias: true,
-      powerPreference: "high-performance",
-    });
-    engine = initResult.engine;
-    const backend = initResult.backend;
-
-    console.info(`[Bootstrap] Engine initialized with backend: ${backend}`);
-
-    // 2. Build Controllable Modular City Scene
-    const cityResult = createCityScene(engine, canvas, appContainer);
-    scene = cityResult.scene;
-    environment = cityResult.environment;
-    player = cityResult.player;
-    camera = cityResult.camera;
-    input = cityResult.input;
-
-    // 3. Initialize lightweight telemetry overlay
-    if (telemetryContainer) {
-      telemetry = new Telemetry(telemetryContainer, engine, scene, backend, canvas);
-    }
-
-    // 4. Instructions Toast for desktop mouse-look
-    toastEl = document.createElement("div");
-    toastEl.className = "pointer-lock-toast";
-    toastEl.textContent = "Click to aim | WASD to move | Shift to sprint | Space to jump";
-    appContainer.appendChild(toastEl);
-
-    // 5. Register context loss & restoration lifecycle observers
-    contextLostObserver = engine.onContextLostObservable.add(() => {
-      console.warn("[Bootstrap] Graphics context lost.");
-      telemetry?.setStatus("Context Lost");
-    });
-
-    contextRestoredObserver = engine.onContextRestoredObservable.add(() => {
-      console.info("[Bootstrap] Graphics context restoration event detected.");
-      telemetry?.setStatus("Context Restored");
-    });
-
-    // 6. Start Babylon render loop (prevent duplicate render loops)
-    engine.stopRenderLoop();
+    const result = await EngineFactory.create(canvas, { antialias: true, powerPreference: "high-performance" });
+    engine = result.engine;
+    city = await createCityScene(engine, canvas, appContainer);
+    if (telemetryContainer) telemetry = new Telemetry(telemetryContainer, engine, city.scene, result.backend, canvas);
+    const current = city;
+    const stepPlayer = (dt: number): void => current.player.update(dt, current.input.getState(), current.camera.yaw);
+    engine.onContextLostObservable.add(() => { suspended = true; current.input.reset(); current.physics.suspend(); telemetry?.setStatus("Context Lost"); });
+    engine.onContextRestoredObservable.add(() => { suspended = document.hidden; current.physics.suspend(); telemetry?.setStatus("Running"); });
     engine.runRenderLoop(() => {
-      if (!scene || !engine) return;
-
-      const dt = engine.getDeltaTime() / 1000.0;
-
-      // Update input, player kinematics, camera spring-arm, and telemetry
-      if (input && player && camera) {
-        input.update(dt);
-        player.update(dt, input.getState(), camera.yaw);
-        camera.update(dt, player.position, input.getState());
-
-        const runtimeState = player.getRuntimeState();
-        telemetry?.updatePlayer(
-          runtimeState.state,
-          runtimeState.speed,
-          player.position.x,
-          player.position.y,
-          player.position.z
-        );
-      }
-
-      scene.render();
+      if (!engine || suspended || disposed) return;
+      const dt = engine.getDeltaTime() / 1000;
+      current.input.update(Math.min(dt, 0.1));
+      current.physics.advance(dt, stepPlayer);
+      current.camera.update(dt, current.player.position, current.input.getState());
+      const state = current.player.getRuntimeState();
+      const bodyCounts = current.physics.getBodyCounts();
+      telemetry?.updatePlayer(state.state, state.speed, current.player.position.x, current.player.position.y, current.player.position.z);
+      telemetry?.updatePhysics(bodyCounts.staticCount, bodyCounts.dynamicCount, current.physics.stepMilliseconds);
+      current.scene.render();
     });
-
-    // 7. Responsive window resize handling with DPR awareness
-    handleResize = (): void => {
-      engine?.resize();
-    };
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", resize);
+    window.addEventListener("beforeunload", cleanup);
+    document.addEventListener("visibilitychange", visibility);
+    // Explicit opt-in diagnostics for numerical browser regressions.
+    if (new URLSearchParams(location.search).has("test")) {
+      const recreateScene = async () => createCityScene(engine!, canvas, appContainer);
+      Object.assign(window, { __game: { ...current, backend: result.backend, cleanup, recreateScene } });
+    }
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : String(error);
-    console.error("[Bootstrap] Fatal initialization failure:", error);
-
-    // Idempotently clean up any partially initialized resources
     cleanup();
-
-    // Display safe, accessible error card
-    displayFatalError(appContainer, errorMsg);
+    displayFatalError(appContainer, error instanceof Error ? error.message : String(error));
   }
 }
 

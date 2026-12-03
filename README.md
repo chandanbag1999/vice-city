@@ -83,9 +83,9 @@ Vice-City/
 ├── vite.config.ts             # Vite development & build configuration
 │
 ├── src/                       # TypeScript engine and gameplay source
-│   ├── camera/                # Third-person follow camera & spring-arm collision
+│   ├── camera/                # Third-person follow camera & volumetric collision probe
 │   │   ├── CameraConfig.ts    # Camera parameters (distance, damping, cushions)
-│   │   └── ThirdPersonCamera.ts # Spherical orbit & geometry obstruction probe
+│   │   └── ThirdPersonCamera.ts # Spherical orbit & post-damping Havok probe clamping
 │   ├── core/                  # Core engine lifecycle & backends
 │   │   └── EngineFactory.ts   # Dual WebGPU / WebGL 2 bootstrapper with fallback
 │   ├── environment/           # Modular 3D urban environment subsystem
@@ -101,17 +101,27 @@ Vice-City/
 │   │   ├── InputTypes.ts      # Normalized InputState contract
 │   │   ├── KeyboardMouseInput.ts # WASD, sprint, jump, pointer lock & blur protection
 │   │   └── TouchInput.ts      # Multi-touch virtual joystick & button integration
-│   ├── player/                # Player character and locomotion kinematics
+│   ├── physics/               # Havok Physics V2 subsystem
+│   │   ├── CameraProbe.ts     # Volumetric sphere-cast probe for camera obstruction
+│   │   ├── CharacterStep.ts   # Curb step-up sweep assist for PhysicsCharacterController
+│   │   ├── CollisionLayers.ts # Bitmask collision categories and interaction masks
+│   │   ├── DynamicPropFactory.ts # Crates, barrels, cones & 50-box stress benchmark
+│   │   ├── PhysicsConfig.ts   # Fixed 60 Hz timestep, gravity, and prop physics defaults
+│   │   ├── PhysicsDebug.ts    # Optional F4 PhysicsViewer & capsule collider inspector
+│   │   ├── PhysicsManager.ts  # Async Havok WASM loader, fixed accumulator, disposal
+│   │   └── StaticColliderFactory.ts # Explicit static box collider registration
+│   ├── player/                # Player character and Havok locomotion
 │   │   ├── PlayerCharacter.ts # Stylized procedural 3D character & limb swing
-│   │   ├── PlayerConfig.ts    # Kinematic movement constants (speeds, step-up, slopes)
-│   │   ├── PlayerController.ts# Kinematic controller, wall sliding, curb step-up, FSM
+│   │   ├── PlayerConfig.ts    # Character capsule & movement constants
+│   │   ├── PlayerController.ts# PhysicsCharacterController wrapper & 7-state FSM
 │   │   └── PlayerState.ts     # Movement state enum (IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND)
 │   ├── scene/                 # Scene creation & geometry management
-│   │   ├── createCityScene.ts # Controllable city block scene assembly
+│   │   ├── createCityScene.ts # Controllable city block + Havok physics scene assembly
 │   │   └── createTestScene.ts # 3D geometric test environment & orbit camera
 │   ├── ui/                    # UI & diagnostic telemetry
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, player state, speed, pos)
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, frame time, physics, heap, player)
 │   │   └── VirtualJoystick.ts # Responsive floating virtual thumbstick & HUD buttons
+│   ├── vite-env.d.ts          # Vite client asset type definitions (WASM ?url imports)
 │   └── main.ts                # Application bootstrap & lifecycle handling
 │
 ├── styles/                    # Application styling & HUD overlay CSS
@@ -139,14 +149,15 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 3: Player Movement, Camera & Input Abstraction `[VERIFIED]`** is complete and operational. Both WebGPU primary rendering and WebGL 2 fallback run at locked 60 FPS in Chrome, featuring a controllable third-person player with procedural animations, curb step-up (0.18m), 30° slope traversal, wall-sliding, spring-arm camera obstruction avoidance, and multi-input support (Keyboard/Mouse, Gamepad, Touch).
+> **Phase 4: Havok Physics V2 & Interactive Objects `[VERIFIED]`** (Desktop WebGPU/WebGL 2 & simulated touch verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with `@babylonjs/havok` (`1.3.14`), `PhysicsCharacterController`, static city colliders, volumetric camera probing, interactive dynamic props, and a 50-box stress test.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
-  - **Click Canvas:** Acquire Pointer Lock for first/third-person mouse-look
+  - **Click Canvas:** Acquire Pointer Lock for third-person mouse-look (or hold Left Mouse Button and drag)
   - **W / A / S / D:** Camera-relative directional movement
   - **Shift (Hold):** Sprint (up to 8.8 m/s)
   - **Space:** Jump (vertical impulse with gravity simulation)
+  - **F4 (or Debug Panel):** Toggle Havok collider & player capsule visualization (`OFF` by default)
   - **Mouse:** Spherical orbit camera view
   - **Esc:** Release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
@@ -180,7 +191,10 @@ pnpm run preview
 # Run automated headless Chrome CDP test suite (WebGPU & WebGL 2 fallback)
 pnpm run test:cdp
 
-# Run 60-second sustained stress profiling test (flat memory verification)
+# Run comprehensive Havok physics V2 regression suite (WebGPU & WebGL 2)
+pnpm run test:physics
+
+# Run sustained stress profiling test (default 60s; supports SUSTAINED_SECONDS=600)
 pnpm run test:sustained
 ```
 

@@ -2,8 +2,8 @@
 
 > **Document Type:** Dependency-Aware Milestone & Engineering Roadmap  
 > **Status:** Authoritative Multi-Phase Plan  
-> **Current Phase:** Phase 2 Complete / Transitioning to Phase 3 (Player Locomotion & Input Abstraction)  
-> **Last Verified Date:** 2026-11-18  
+> **Current Phase:** Phase 4: Havok Physics V2 & Interactive Objects `[VERIFIED]` (Desktop WebGPU/WebGL 2 verified; physical mobile testing `[UNVERIFIED]`)  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -15,9 +15,9 @@ Development progresses strictly through sequential technical verification gates.
 flowchart TD
     P0["Phase 0: Engineering Foundation & Memory System [COMPLETED]"] --> P1["Phase 1: Minimal Rendering & Device Compatibility [COMPLETED]"]
     P1 --> P2["Phase 2: Small Optimized 3D Environment [COMPLETED]"]
-    P2 --> P3["Phase 3: Player Movement, Camera & Input Abstraction [NEXT APPROVED]"]
-    P3 --> P4["Phase 4: Havok Physics V2 & Interactive Objects"]
-    P4 --> P5["Phase 5: Drivable Vehicle Simulation"]
+    P2 --> P3["Phase 3: Player Movement, Camera & Input Abstraction [COMPLETED]"]
+    P3 --> P4["Phase 4: Havok Physics V2 & Interactive Objects [COMPLETED - DESKTOP VERIFIED]"]
+    P4 --> P5["Phase 5: Drivable Vehicle Simulation [NEXT APPROVED]"]
     P5 --> P6["Phase 6: Ambient Traffic & Pedestrian AI"]
     P6 --> P7["Phase 7: Spatial World Streaming & LOD"]
     P7 --> P8["Phase 8: Missions, Interactions & Objectives"]
@@ -110,17 +110,24 @@ flowchart TD
 ---
 
 ### Phase 4: Havok Physics V2 & Interactive Objects
-- **Status:** `[NOT_STARTED]`
+- **Status:** `[VERIFIED]` (Desktop WebGPU, WebGL 2, and simulated touch verified; physical mobile device testing `[UNVERIFIED]`)
 - **Objective:** Integrate `@babylonjs/havok` WASM, establish scene physics, and migrate character locomotion to `PhysicsCharacterController`.
 - **Prerequisites:** Phase 3 locomotion prototype.
-- **Expected Deliverables:**
-  - Asynchronous Havok WASM initialization pipeline.
-  - Static environment collision meshes (roads, curbs, buildings).
-  - Dynamic rigid-body physics for props (crates, barrels, traffic cones).
-  - Collision filtering layers and physics debug visualization toggle.
-- **Technical Risks:** Vite WASM bundling MIME-type errors; CPU thread overload from too many active dynamic bodies.
-- **Verification Method:** Havok debug viewer; stress test dropping 50 dynamic boxes onto terrain; confirm rigid-body sleep state.
-- **Completion Criteria:** Havok ticks at steady 60 Hz; physics CPU time < 3.0ms per frame on reference laptop.
+- **Completed Deliverables:**
+  - `src/physics/PhysicsConfig.ts` & `src/physics/PhysicsManager.ts`: Asynchronous `@babylonjs/havok` (`1.3.14`) WASM initialization (`HavokPhysics-BqNY-4N9.wasm`), fixed 60 Hz (`1/60s`) accumulator with max 4 substeps per frame, `scene.physicsEnabled = false` to prevent double-stepping, tab-suspension/context-loss reset, and fatal `.error-card` failure handling.
+  - `src/physics/CollisionLayers.ts`: Centralized bitmask categories (`world`, `player`, `dynamic`, reserved `vehicle`, `npc`, `trigger`, `camera`).
+  - `src/physics/StaticColliderFactory.ts`: Explicit static box collider registration at geometry creation (22 static bodies across ground, roads, sidewalks, curbs, 30° ramp, platform, and 7 building shells), leaving decorative trim, markings, and thin-instanced props non-collidable.
+  - `src/player/PlayerController.ts` & `src/physics/CharacterStep.ts`: Migrated to Babylon Physics V2 `PhysicsCharacterController` (`0.25m` radius, `1.80m` height, `30°` max slope, `0.25m` step-up assist) with `isJumping` slope-grounding fix and no unconditional floor clamping.
+  - `src/physics/CameraProbe.ts` & `src/camera/ThirdPersonCamera.ts`: Volumetric `0.25m` sphere `shapeCast` obstruction probe applied both before and after position damping, plus consistent `_lookTarget` reset.
+  - `src/physics/DynamicPropFactory.ts`: Interactive crates (`BOX`), barrels (`CYLINDER`), and traffic cones (`CONVEX_HULL`) plus 50-box stress-test mode with Havok native `ActivationState.INACTIVE` sleeping.
+  - `src/physics/PhysicsDebug.ts` & `src/ui/Telemetry.ts`: Optional `F4` `PhysicsViewer` + wireframe player capsule inspector (`OFF` by default) and live telemetry for frame-time stats, static/dynamic body counts, physics step ms, and JS heap.
+- **Technical Risks & Mitigations:** Production Vite WASM serving (`application/wasm`, 2.09 MB raw / 669 kB gzip) verified; 50-box stress test settles and sleeps all 50 bodies within ~1.8s (peak active step 1.20 ms, settled 0.30–0.40 ms), though single-frame instantiation of 50 un-instanced meshes causes a brief startup frame drop.
+- **Verification Results:**
+  - `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`: 0 errors.
+  - `pnpm run test:physics`: 30 assertions passed on WebGPU and 30 on WebGL 2, plus production WASM check and WASM failure-handling check.
+  - `pnpm run test:browser`: WebGPU (60 FPS, 0.10 ms physics step) and WebGL 2 (60 FPS, 0.20 ms physics step) passed.
+  - `pnpm run test:sustained`: 60s run locked at 60 FPS (JS heap 18.3 -> 15.8 MB, delta -2.5 MB) and full 600s (10-minute) active stress run locked at 60 FPS across all 120 samples (`16.7 ms` avg frame time, `0.00–0.30 ms` physics step, JS heap `28.2 -> 17.6 MB`, delta `-10.6 MB`, stabilizing around `15.1–18.3 MB`).
+- **Completion Criteria:** Desktop 60 Hz physics simulation and `< 3.0 ms` physics CPU step target met on the reference Intel Core i3-1005G1 laptop (`0.10–0.40 ms` normal, `<= 1.5 ms` under 50-box stress). Physical mobile-device benchmarks remain `[UNVERIFIED]`.
 
 ---
 

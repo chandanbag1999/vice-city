@@ -9,8 +9,8 @@ const CHROME_PATH =
   (process.platform === "win32"
     ? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
     : process.platform === "darwin"
-    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    : "google-chrome");
+      ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+      : "google-chrome");
 const PORT = 4173;
 
 function delay(ms) {
@@ -19,17 +19,19 @@ function delay(ms) {
 
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
-    http.get(url, (res) => {
-      let data = "";
-      res.on("data", (chunk) => (data += chunk));
-      res.on("end", () => {
-        try {
-          resolve(JSON.parse(data));
-        } catch (e) {
-          reject(e);
-        }
-      });
-    }).on("error", reject);
+    http
+      .get(url, (res) => {
+        let data = "";
+        res.on("data", (chunk) => (data += chunk));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(data));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      })
+      .on("error", reject);
   });
 }
 
@@ -76,6 +78,11 @@ class CdpClient {
   }
 }
 
+function parsePos(posStr) {
+  const parts = posStr.split(",").map((v) => parseFloat(v.trim()));
+  return { x: parts[0] ?? 0, y: parts[1] ?? 0, z: parts[2] ?? 0 };
+}
+
 async function runTest(testName, disableGpu = false, cdpPort = 9222) {
   console.log(`\n========================================`);
   console.log(`Starting Test: ${testName} (CDP Port: ${cdpPort})`);
@@ -97,7 +104,6 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
   const chromeProc = spawn(CHROME_PATH, chromeArgs, { stdio: "ignore" });
 
   try {
-    // Wait for CDP to respond
     let version = null;
     for (let i = 0; i < 30; i++) {
       await delay(250);
@@ -144,44 +150,34 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
       });
     }
 
-    console.log(`Navigating to http://localhost:${PORT}...`);
+    console.log(`Navigating to http://localhost:${PORT}/...`);
     await client.send("Page.navigate", { url: `http://localhost:${PORT}/` });
 
-    // Wait 3.5 seconds for scene rendering and rolling frame metrics
-    console.log("Waiting 3500ms for scene initialization and first frames...");
+    console.log("Waiting 3500ms for Havok WASM + scene initialization...");
     await delay(3500);
 
-    // 1. Initial State Check (Idle spawn)
+    // 1. Initial State Check
     const initialEval = await client.send("Runtime.evaluate", {
       expression: `
         (() => {
-          const telemStatus = document.getElementById('telemStatus')?.textContent ?? 'N/A';
-          const telemFpsCurrent = document.getElementById('telemFpsCurrent')?.textContent ?? 'N/A';
-          const telemFpsAvg = document.getElementById('telemFpsAvg')?.textContent ?? 'N/A';
-          const telemMeshes = document.getElementById('telemMeshes')?.textContent ?? 'N/A';
-          const telemDrawCalls = document.getElementById('telemDrawCalls')?.textContent ?? 'N/A';
-          const telemResolution = document.getElementById('telemResolution')?.textContent ?? 'N/A';
-          const telemDpr = document.getElementById('telemDpr')?.textContent ?? 'N/A';
-          const telemPlayerState = document.getElementById('telemPlayerState')?.textContent ?? 'N/A';
-          const telemPlayerSpeed = document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A';
-          const telemPlayerPos = document.getElementById('telemPlayerPos')?.textContent ?? 'N/A';
-          const backendBadge = document.querySelector('.badge-webgpu, .badge-webgl2')?.textContent ?? 'N/A';
-          const errorCard = document.querySelector('.error-card')?.textContent ?? null;
-
           return {
-            backendBadge,
-            status: telemStatus,
-            fpsInstant: telemFpsCurrent,
-            fpsRolling60: telemFpsAvg,
-            activeMeshes: telemMeshes,
-            drawCalls: telemDrawCalls,
-            playerState: telemPlayerState,
-            playerSpeed: telemPlayerSpeed,
-            playerPos: telemPlayerPos,
-            resolution: telemResolution,
-            dpr: telemDpr,
-            hasErrorCard: !!errorCard,
-            errorCardText: errorCard
+            backendBadge: document.querySelector('.badge-webgpu, .badge-webgl2')?.textContent ?? 'N/A',
+            status: document.getElementById('telemStatus')?.textContent ?? 'N/A',
+            fpsInstant: document.getElementById('telemFpsCurrent')?.textContent ?? 'N/A',
+            fpsRolling60: document.getElementById('telemFpsAvg')?.textContent ?? 'N/A',
+            frameTime: document.getElementById('telemFrameTime')?.textContent ?? 'N/A',
+            activeMeshes: document.getElementById('telemMeshes')?.textContent ?? 'N/A',
+            drawCalls: document.getElementById('telemDrawCalls')?.textContent ?? 'N/A',
+            physicsBodies: document.getElementById('telemPhysicsBodies')?.textContent ?? 'N/A',
+            physicsStep: document.getElementById('telemPhysicsStep')?.textContent ?? 'N/A',
+            jsHeap: document.getElementById('telemJsHeap')?.textContent ?? 'N/A',
+            playerState: document.getElementById('telemPlayerState')?.textContent ?? 'N/A',
+            playerSpeed: document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A',
+            playerPos: document.getElementById('telemPlayerPos')?.textContent ?? 'N/A',
+            resolution: document.getElementById('telemResolution')?.textContent ?? 'N/A',
+            dpr: document.getElementById('telemDpr')?.textContent ?? 'N/A',
+            hasErrorCard: !!document.querySelector('.error-card'),
+            errorCardText: document.querySelector('.error-card')?.textContent ?? null
           };
         })()
       `,
@@ -194,11 +190,13 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
     console.log(`Engine Status:    ${initialMetrics.status}`);
     console.log(`Instant FPS:      ${initialMetrics.fpsInstant}`);
     console.log(`60-Frame Avg FPS: ${initialMetrics.fpsRolling60}`);
+    console.log(`Frame Time:       ${initialMetrics.frameTime}`);
     console.log(`Active Meshes:    ${initialMetrics.activeMeshes}`);
+    console.log(`Physics Bodies:   ${initialMetrics.physicsBodies}`);
+    console.log(`Physics Step:     ${initialMetrics.physicsStep}`);
+    console.log(`JS Heap:          ${initialMetrics.jsHeap}`);
     console.log(`Player State:     ${initialMetrics.playerState}`);
-    console.log(`Player Speed:     ${initialMetrics.playerSpeed}`);
     console.log(`Player Pos:       ${initialMetrics.playerPos}`);
-    console.log(`Error Card:       ${initialMetrics.hasErrorCard ? "YES - " + initialMetrics.errorCardText : "None"}`);
 
     if (initialMetrics.hasErrorCard) {
       throw new Error(`Fatal Error Card present: ${initialMetrics.errorCardText}`);
@@ -209,81 +207,77 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
     if (initialMetrics.playerState !== "IDLE") {
       throw new Error(`Expected initial player state 'IDLE', got '${initialMetrics.playerState}'`);
     }
+    if (!initialMetrics.physicsBodies.includes("/")) {
+      throw new Error(`Expected physics bodies telemetry, got '${initialMetrics.physicsBodies}'`);
+    }
 
-    // 2. Simulate Forward Walk Locomotion (KeyW)
+    const spawnPos = parsePos(initialMetrics.playerPos);
+
+    // 2. Forward Walk Locomotion (KeyW)
     console.log("\nSimulating Forward Walk Locomotion (KeyW down for 1000ms)...");
     await client.send("Runtime.evaluate", {
-      expression: `
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
-      `,
+      expression: `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));`,
     });
     await delay(1000);
 
     const walkEval = await client.send("Runtime.evaluate", {
-      expression: `
-        (() => {
-          const state = document.getElementById('telemPlayerState')?.textContent ?? 'N/A';
-          const speed = document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A';
-          const pos = document.getElementById('telemPlayerPos')?.textContent ?? 'N/A';
-          return { state, speed, pos };
-        })()
-      `,
+      expression: `({
+        state: document.getElementById('telemPlayerState')?.textContent ?? 'N/A',
+        speed: document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A',
+        pos: document.getElementById('telemPlayerPos')?.textContent ?? 'N/A'
+      })`,
       returnByValue: true,
     });
     const walkMetrics = walkEval.result.value;
+    const walkPos = parsePos(walkMetrics.pos);
     console.log(`Walk State: ${walkMetrics.state}, Speed: ${walkMetrics.speed}, Pos: ${walkMetrics.pos}`);
-
-    if (walkMetrics.state !== "WALK" && walkMetrics.state !== "RUN" && walkMetrics.state !== "SPRINT") {
-      throw new Error(`Expected state WALK/RUN/SPRINT during KeyW, got ${walkMetrics.state}`);
+    if (walkPos.z <= spawnPos.z + 1.0) {
+      throw new Error(`Expected forward displacement along +Z, spawn=${spawnPos.z}, walk=${walkPos.z}`);
     }
 
-    // 3. Simulate Sprint (ShiftLeft + KeyW)
+    // 3. Sprint (ShiftLeft + KeyW)
     console.log("\nSimulating Sprint (ShiftLeft + KeyW for 800ms)...");
     await client.send("Runtime.evaluate", {
-      expression: `
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', key: 'Shift', bubbles: true }));
-      `,
+      expression: `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ShiftLeft', key: 'Shift', bubbles: true }));`,
     });
     await delay(800);
 
     const sprintEval = await client.send("Runtime.evaluate", {
-      expression: `
-        (() => {
-          const state = document.getElementById('telemPlayerState')?.textContent ?? 'N/A';
-          const speed = document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A';
-          const pos = document.getElementById('telemPlayerPos')?.textContent ?? 'N/A';
-          return { state, speed, pos };
-        })()
-      `,
+      expression: `({
+        state: document.getElementById('telemPlayerState')?.textContent ?? 'N/A',
+        speed: document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A',
+        pos: document.getElementById('telemPlayerPos')?.textContent ?? 'N/A'
+      })`,
       returnByValue: true,
     });
     const sprintMetrics = sprintEval.result.value;
+    const sprintPos = parsePos(sprintMetrics.pos);
     console.log(`Sprint State: ${sprintMetrics.state}, Speed: ${sprintMetrics.speed}, Pos: ${sprintMetrics.pos}`);
-    if (sprintMetrics.state !== "SPRINT") {
-      throw new Error(`Expected state SPRINT, got ${sprintMetrics.state}`);
+    if (sprintMetrics.state !== "SPRINT" || sprintPos.z <= walkPos.z + 2.0) {
+      throw new Error(`Expected SPRINT state and forward progress, got ${JSON.stringify(sprintMetrics)}`);
     }
 
-    // 4. Simulate Jump (Space)
+    // 4. Jump (Space)
     console.log("\nSimulating Jump (Space key)...");
     await client.send("Runtime.evaluate", {
-      expression: `
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
-      `,
+      expression: `window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));`,
     });
-    await delay(200);
+    await delay(260);
 
     const jumpEval = await client.send("Runtime.evaluate", {
-      expression: `
-        (() => {
-          const state = document.getElementById('telemPlayerState')?.textContent ?? 'N/A';
-          const speed = document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A';
-          const pos = document.getElementById('telemPlayerPos')?.textContent ?? 'N/A';
-          return { state, speed, pos };
-        })()
-      `,
+      expression: `({
+        state: document.getElementById('telemPlayerState')?.textContent ?? 'N/A',
+        speed: document.getElementById('telemPlayerSpeed')?.textContent ?? 'N/A',
+        pos: document.getElementById('telemPlayerPos')?.textContent ?? 'N/A'
+      })`,
       returnByValue: true,
     });
-    console.log(`Jump State: ${jumpEval.result.value.state}, Pos: ${jumpEval.result.value.pos}`);
+    const jumpMetrics = jumpEval.result.value;
+    const jumpPos = parsePos(jumpMetrics.pos);
+    console.log(`Jump State: ${jumpMetrics.state}, Pos: ${jumpMetrics.pos}`);
+    if (jumpPos.y < 0.2 && jumpMetrics.state !== "JUMP" && jumpMetrics.state !== "FALL") {
+      throw new Error(`Expected elevated Y or JUMP/FALL state after Space, got ${JSON.stringify(jumpMetrics)}`);
+    }
 
     // Release keys
     await client.send("Runtime.evaluate", {
@@ -293,47 +287,41 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
         window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', key: ' ', bubbles: true }));
       `,
     });
-    await delay(600);
+    await delay(800);
 
-    // 5. Simulate Camera Mouse Look & Touch Controls
-    console.log("\nSimulating Camera Orbit deltas & Touch Joystick interaction...");
+    // 5. Simulate Mouse Drag Orbit & Touch Controls
+    console.log("\nSimulating Mouse Drag Orbit & Touch Joystick/Look Controls...");
     await client.send("Runtime.evaluate", {
       expression: `
-        // Dispatch mouse movement
         const canvas = document.getElementById('renderCanvas');
         if (canvas) {
-          canvas.dispatchEvent(new MouseEvent('mousemove', { movementX: 45, movementY: -10, bubbles: true }));
+          canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+          window.dispatchEvent(new MouseEvent('mousemove', { movementX: 60, movementY: -10, bubbles: true }));
+          window.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
         }
 
-        // Test touch joystick dispatch
         const leftZone = document.querySelector('.touch-zone-left');
         if (leftZone) {
-          leftZone.dispatchEvent(new PointerEvent('pointerdown', {
-            pointerId: 101,
-            clientX: 60,
-            clientY: 600,
-            bubbles: true
-          }));
-          window.dispatchEvent(new PointerEvent('pointermove', {
-            pointerId: 101,
-            clientX: 60,
-            clientY: 540,
-            bubbles: true
-          }));
+          leftZone.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 101, clientX: 60, clientY: 600, bubbles: true }));
+          window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 101, clientX: 60, clientY: 540, bubbles: true }));
+        }
+        const rightZone = document.querySelector('.touch-zone-right');
+        if (rightZone) {
+          rightZone.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 102, clientX: 500, clientY: 300, bubbles: true }));
+          window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 102, clientX: 560, clientY: 300, bubbles: true }));
         }
       `,
     });
     await delay(500);
 
-    // Release touch pointer
     await client.send("Runtime.evaluate", {
       expression: `
         window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 101, bubbles: true }));
+        window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 102, bubbles: true }));
       `,
     });
     await delay(400);
 
-    // Capture screenshot for visual inspection
     const screenshotDir = "screenshots";
     if (!fs.existsSync(screenshotDir)) {
       fs.mkdirSync(screenshotDir, { recursive: true });
@@ -386,7 +374,6 @@ async function main() {
     detached: false,
   });
 
-  // Wait for preview server to be responsive
   let serverReady = false;
   for (let i = 0; i < 30; i++) {
     await delay(200);

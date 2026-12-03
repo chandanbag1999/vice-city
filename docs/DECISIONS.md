@@ -3,7 +3,7 @@
 > **Document Type:** Architectural Decision Records (ADRs)  
 > **Status:** Authoritative Decision Log  
 > **Repository Location:** `/docs/DECISIONS.md`  
-> **Last Verified Date:** 2026-11-18  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -19,6 +19,7 @@
 - [ADR-008: Progressive Touch & Gamepad Input Abstraction Layer](#adr-008-progressive-touch--gamepad-input-abstraction-layer)
 - [ADR-009: Target Hardware Baseline (Lenovo IdeaPad Slim 3i & Mobile Baseline)](#adr-009-target-hardware-baseline-lenovo-ideapad-slim-3i--mobile-baseline)
 - [ADR-010: Persistent AI Memory Protocol via AGENTS.md and brain.md](#adr-010-persistent-ai-memory-protocol-via-agentsmd-and-brainmd)
+- [ADR-011: Havok PhysicsCharacterController with Vertical Curb Step-Assist & Volumetric CameraProbe](#adr-011-havok-physicscharactercontroller-with-vertical-curb-step-assist--volumetric-cameraprobe)
 
 ---
 
@@ -178,3 +179,19 @@
 - **Rationale:** Forces every AI session to read project memory, check disk reality, verify tests, and document progress before and after modifying code.
 - **Advantages:** Absolute consistency across sessions; zero hallucinated progress; total project transparency.
 - **Consequences:** All AI agents must follow the 8-step startup protocol and 4-step wrap-up protocol.
+
+---
+
+### ADR-011: Havok PhysicsCharacterController with Vertical Curb Step-Assist & Volumetric CameraProbe
+
+- **Date:** 2026-12-02
+- **Status:** `[VERIFIED]` / Accepted (Resolves UQ-001)
+- **Context:** Phase 4 required replacing the temporary raycast character controller and single-ray camera probe with a robust Havok Physics V2 foundation capable of climbing 0.18m vertical curbs, traversing the 30° test ramp, pushing dynamic rigid bodies, and preventing camera clipping after position damping.
+- **Options Considered:**
+  1. *Pure Custom Swept-Capsule Controller:* Full manual manifold solver without using Babylon's `PhysicsCharacterController`, duplicating contact resolution and dynamic pushing logic.
+  2. *Babylon `PhysicsCharacterController` + Targeted `CharacterStep` Assist:* Uses Babylon's Havok-backed capsule controller for ground support, slope rejection (`maxSlopeCosine`), wall sliding, and dynamic body impulses, paired with a small vertical-only capsule-sweep assist (`CharacterStep`) when native short sweeps reject rounded curb-edge normals.
+- **Decision:** Adopt `PhysicsCharacterController` (`height: 1.80m`, `radius: 0.25m`, `maxStepHeight: 0.25m`) with `CharacterStep` for vertical curbs, `StaticColliderFactory` for explicit box collider registration, `PhysicsManager` fixed 60 Hz stepping (`scene.physicsEnabled = false`), and `CameraProbe` (`0.25m` sphere `shapeCast` applied before and after damping).
+- **Consequences:**
+  - `HavokPlugin.shapeCast` in Babylon 9.35.0 populates `hit.body` reliably even when `hit.shape` is `undefined`; step validation inspects `hit.shape ?? hit.body?.shape`.
+  - `PlayerController` tracks `isJumping` explicitly so upward slope velocity on the 30° ramp never causes false ungrounding frames.
+  - Native `PhysicsCharacterController` and `HavokPlugin.shapeCast` allocate transient objects internally; application code reuses scratch state without claiming zero engine-internal allocations.

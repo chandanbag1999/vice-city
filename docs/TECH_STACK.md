@@ -3,7 +3,7 @@
 > **Document Type:** Technical Stack Specification & Evaluation  
 > **Status:** `[VERIFIED]` / Project Standard Baseline  
 > **Architecture Level:** Non-Negotiable Core Stack  
-> **Last Verified Date:** 2026-11-18  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -131,9 +131,9 @@ graph TD
 - **Browser Compatibility:** All browsers supporting WebAssembly (WASM).
 - **License:** **MIT License** (verified from `@babylonjs/havok` npm package and GitHub repository `BabylonJS/havok`).
 - **Official Documentation:** [doc.babylonjs.com/features/featuresDeepDive/physics/havokPlugin](https://doc.babylonjs.com/)
-- **Proposed Version:** `^1.3.0` / companion version for Babylon 9.x.
-- **Installed Status:** `[NOT_STARTED]` **Explicitly deferred to Phase 4.** (Not installed in Phase 1 minimal rendering prototype).
-- **Known Integration Risks:** Must ensure `HavokPhysics()` async initialization resolves before enabling physics on the scene.
+- **Selected Version:** `1.3.14` (Pinned in `package.json` & `pnpm-lock.yaml`, compatible with `@babylonjs/core` `9.35.0`).
+- **Installed Status:** `[VERIFIED]` Installed and integrated in Phase 4 (Task 005). Production WASM asset `HavokPhysics-BqNY-4N9.wasm` (`2,094,563` bytes, `668.98 kB` gzip) served with `application/wasm` MIME type via Vite `?url` asset import.
+- **Known Integration Risks:** Must ensure `HavokPhysics()` async initialization resolves before enabling physics on the scene; `PhysicsManager.create()` catches WASM/init failures, clears the cached promise, and surfaces a fatal `.error-card` without entering the render loop.
 
 ---
 
@@ -174,7 +174,9 @@ graph TD
 
 | Test Run ID | Rendering Backend | Browser & Version | Device Platform | Canvas Buffer | DPR | Instant FPS | Avg FPS (Rolling 60) | Active Meshes | Draw Calls | Verification Status | Notes / Limitations |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| **BM-001** | **WebGPU** (WebGPU1 engine) | Chrome 156.0.8078.80 | Lenovo IdeaPad Slim 3i (Core i3-1005G1, UHD G1, Win11) | 762 × 484 | 1.00 | **60 FPS** | **53–60 FPS** | 5 | N/A | `[VERIFIED]` | Native WebGPU successfully initialized; drawCalls counter not exposed on WebGPUEngine. |
-| **BM-002** | **WebGL 2** (Parallel shaders) | Chrome 156.0.8078.80 (WebGPU disabled simulation) | Lenovo IdeaPad Slim 3i (Core i3-1005G1, UHD G1, Win11) | 762 × 484 | 1.00 | **60 FPS** | **59 FPS** | 5 | N/A | `[VERIFIED]` | Automatic fallback verified when WebGPU is unavailable. |
-| **BM-003** | WebGPU / WebGL 2 | Safari (iOS 17+) | iPhone 11 / A13 Bionic | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |
-| **BM-004** | WebGPU / WebGL 2 | Chrome (Android 12+) | Mid-tier Snapdragon / Dimensity | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |
+| **BM-001** | **WebGPU** (WebGPU1 engine) | Chrome 156.0.8078.80 | Lenovo IdeaPad Slim 3i (Core i3-1005G1, UHD G1, Win11) | 762 × 484 | 1.00 | **60 FPS** | **53–60 FPS** | 5 | N/A | `[VERIFIED]` | Phase 1 baseline; drawCalls counter not exposed on WebGPUEngine. |
+| **BM-002** | **WebGL 2** (Parallel shaders) | Chrome 156.0.8078.80 (WebGPU disabled simulation) | Lenovo IdeaPad Slim 3i (Core i3-1005G1, UHD G1, Win11) | 762 × 484 | 1.00 | **60 FPS** | **59 FPS** | 5 | N/A | `[VERIFIED]` | Phase 1 automatic fallback verified. |
+| **BM-003** | **WebGPU** + Havok `1.3.14` | Headless Chrome CDP | Core i3-1005G1 (4 logical CPUs, 7.75 GB RAM, Win11) | 762 × 428 | 1.00 | **60 FPS** | **60 FPS** | 76 | N/A | `[VERIFIED]` | Phase 4 (22 static / 9 dynamic / 1 animated body); Havok step 0.10–0.40 ms; 50-box stress active peak 1.20 ms, settled 0.30–0.40 ms. |
+| **BM-004** | **WebGL 2** + Havok `1.3.14` | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 7.75 GB RAM, Win11) | 762 × 428 | 1.00 | **60 FPS** | **60 FPS** | 76 | N/A | `[VERIFIED]` | Phase 4 WebGL 2 fallback; Havok step 0.20–0.40 ms; JS Heap 24.8–27.5 MB. |
+| **BM-005** | WebGPU / WebGL 2 | Safari (iOS 17+) | iPhone 11 / A13 Bionic | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |
+| **BM-006** | WebGPU / WebGL 2 | Chrome (Android 12+) | Mid-tier Snapdragon / Dimensity | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |

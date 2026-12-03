@@ -3,6 +3,12 @@ import { Scene } from "@babylonjs/core/scene";
 import { type Observer } from "@babylonjs/core/Misc/observable";
 import { RenderingBackend } from "../core/EngineFactory";
 
+interface PerformanceWithMemory extends Performance {
+  readonly memory?: {
+    readonly usedJSHeapSize: number;
+  };
+}
+
 export class Telemetry {
   private readonly _container: HTMLElement;
   private readonly _engine: AbstractEngine;
@@ -28,6 +34,11 @@ export class Telemetry {
   private _playerPosY = 0;
   private _playerPosZ = 0;
 
+  // Runtime physics telemetry
+  private _physicsStaticBodies = 0;
+  private _physicsDynamicBodies = 0;
+  private _physicsStepMs = 0;
+
   constructor(
     container: HTMLElement,
     engine: AbstractEngine,
@@ -44,7 +55,7 @@ export class Telemetry {
 
     this.renderInitialUI();
     this.attachRenderObserver();
-    this.startUpdating(250); // Throttled updates to prevent DOM churn
+    this.startUpdating(250);
   }
 
   private renderInitialUI(): void {
@@ -61,6 +72,10 @@ export class Telemetry {
         <span class="telemetry-value" id="telemStatus">Initializing</span>
       </div>
       <div class="telemetry-row">
+        <span class="telemetry-label">FPS (Instant / 60-Avg):</span>
+        <span class="telemetry-value" id="telemFpsSummary">--</span>
+      </div>
+      <div class="telemetry-row">
         <span class="telemetry-label">FPS (Instant):</span>
         <span class="telemetry-value" id="telemFpsCurrent">--</span>
       </div>
@@ -69,12 +84,28 @@ export class Telemetry {
         <span class="telemetry-value" id="telemFpsAvg">--</span>
       </div>
       <div class="telemetry-row">
+        <span class="telemetry-label">Frame Time (Avg / Max):</span>
+        <span class="telemetry-value" id="telemFrameTime">--</span>
+      </div>
+      <div class="telemetry-row">
         <span class="telemetry-label">Active Meshes:</span>
         <span class="telemetry-value" id="telemMeshes">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">Draw Calls:</span>
         <span class="telemetry-value" id="telemDrawCalls">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Physics Bodies (S / D):</span>
+        <span class="telemetry-value" id="telemPhysicsBodies">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Physics Step:</span>
+        <span class="telemetry-value" id="telemPhysicsStep">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">JS Heap:</span>
+        <span class="telemetry-value" id="telemJsHeap">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">Player State:</span>
@@ -99,10 +130,6 @@ export class Telemetry {
     `;
   }
 
-  /**
-   * Records every single rendered frame time into a pre-allocated circular buffer.
-   * Zero per-frame memory allocations.
-   */
   private attachRenderObserver(): void {
     this._renderObserver = this._scene.onAfterRenderObservable.add(() => {
       const dt = this._engine.getDeltaTime();
@@ -115,7 +142,6 @@ export class Telemetry {
           this._frameCount++;
         }
 
-        // Periodic resynchronization to prevent floating-point accumulation drift
         if (this._frameIndex === 0) {
           let sum = 0;
           for (let i = 0; i < this._frameCount; i++) {
@@ -129,10 +155,15 @@ export class Telemetry {
 
   private startUpdating(intervalMs: number): void {
     const statusEl = document.getElementById("telemStatus");
+    const fpsSummaryEl = document.getElementById("telemFpsSummary");
     const fpsCurrentEl = document.getElementById("telemFpsCurrent");
     const fpsAvgEl = document.getElementById("telemFpsAvg");
+    const frameTimeEl = document.getElementById("telemFrameTime");
     const meshesEl = document.getElementById("telemMeshes");
     const drawCallsEl = document.getElementById("telemDrawCalls");
+    const physicsBodiesEl = document.getElementById("telemPhysicsBodies");
+    const physicsStepEl = document.getElementById("telemPhysicsStep");
+    const jsHeapEl = document.getElementById("telemJsHeap");
     const resolutionEl = document.getElementById("telemResolution");
     const dprEl = document.getElementById("telemDpr");
     const playerStateEl = document.getElementById("telemPlayerState");
@@ -142,12 +173,17 @@ export class Telemetry {
     this._intervalId = window.setInterval(() => {
       const currentFps = this._engine.getFps();
 
-      // Calculate genuine 60-frame rolling average from accumulated delta times
       let avgFps = 0;
+      let avgDeltaMs = 0;
+      let maxDeltaMs = 0;
       if (this._frameCount > 0 && this._rollingDeltaSum > 0) {
-        const avgDeltaMs = this._rollingDeltaSum / this._frameCount;
+        avgDeltaMs = this._rollingDeltaSum / this._frameCount;
         if (avgDeltaMs > 0) {
           avgFps = 1000 / avgDeltaMs;
+        }
+        for (let i = 0; i < this._frameCount; i++) {
+          const sample = this._frameTimeHistory[i] ?? 0;
+          if (sample > maxDeltaMs) maxDeltaMs = sample;
         }
       }
 
@@ -155,15 +191,36 @@ export class Telemetry {
       const engineAny = this._engine as unknown as { drawCalls?: number };
       const drawCallsValue = typeof engineAny.drawCalls === "number" ? engineAny.drawCalls : "N/A";
 
+      const perfMem = (performance as PerformanceWithMemory).memory;
+      const jsHeapText =
+        perfMem && typeof perfMem.usedJSHeapSize === "number"
+          ? `${(perfMem.usedJSHeapSize / 1048576).toFixed(1)} MB`
+          : "N/A";
+
       if (this._status === "Initializing") {
         this._status = "Running";
       }
 
+      const instFpsRounded = Math.round(Number.isFinite(currentFps) ? currentFps : 0);
+      const avgFpsRounded = Math.round(Number.isFinite(avgFps) ? avgFps : 0);
+
       if (statusEl) statusEl.textContent = this._status;
-      if (fpsCurrentEl) fpsCurrentEl.textContent = Math.round(Number.isFinite(currentFps) ? currentFps : 0).toString();
-      if (fpsAvgEl) fpsAvgEl.textContent = Math.round(Number.isFinite(avgFps) ? avgFps : 0).toString();
+      if (fpsSummaryEl) fpsSummaryEl.textContent = `${instFpsRounded} / ${avgFpsRounded}`;
+      if (fpsCurrentEl) fpsCurrentEl.textContent = instFpsRounded.toString();
+      if (fpsAvgEl) fpsAvgEl.textContent = avgFpsRounded.toString();
+      if (frameTimeEl) {
+        frameTimeEl.textContent =
+          this._frameCount > 0
+            ? `${avgDeltaMs.toFixed(1)} / ${maxDeltaMs.toFixed(1)} ms`
+            : "--";
+      }
       if (meshesEl) meshesEl.textContent = this._scene.getActiveMeshes().length.toString();
       if (drawCallsEl) drawCallsEl.textContent = drawCallsValue.toString();
+      if (physicsBodiesEl) {
+        physicsBodiesEl.textContent = `${this._physicsStaticBodies} / ${this._physicsDynamicBodies}`;
+      }
+      if (physicsStepEl) physicsStepEl.textContent = `${this._physicsStepMs.toFixed(2)} ms`;
+      if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
       if (resolutionEl) resolutionEl.textContent = `${this._canvas.width}×${this._canvas.height}`;
       if (dprEl) dprEl.textContent = window.devicePixelRatio.toFixed(2);
       if (playerStateEl) playerStateEl.textContent = this._playerState;
@@ -180,6 +237,12 @@ export class Telemetry {
     this._playerPosX = x;
     this._playerPosY = y;
     this._playerPosZ = z;
+  }
+
+  public updatePhysics(staticCount: number, dynamicCount: number, stepMs: number): void {
+    this._physicsStaticBodies = staticCount;
+    this._physicsDynamicBodies = dynamicCount;
+    this._physicsStepMs = stepMs;
   }
 
   public setStatus(status: string): void {

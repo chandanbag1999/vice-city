@@ -253,3 +253,6 @@ html, body {
   transition: opacity 0.3s;
 }
 
+
+.physics-controls { position: absolute; right: 8px; top: 8px; z-index: 30; font: 11px monospace; background: #0f172acc; padding: 6px; max-width: 280px; }
+.physics-controls button { padding: 6px; margin: 2px; color: white; background: #26364f; border: 1px solid #64748b; }

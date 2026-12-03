@@ -1,3 +1,4 @@
+import { StaticColliderFactory } from "../physics/StaticColliderFactory";
 import { Scene } from "@babylonjs/core/scene";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { MaterialLibrary } from "./materials/MaterialLibrary";
@@ -19,7 +20,10 @@ export class EnvironmentManager {
   private readonly _buildingsRoot: TransformNode;
   private readonly _props: PropFactory;
 
+  readonly colliders: StaticColliderFactory;
+
   constructor(scene: Scene) {
+    this.colliders = new StaticColliderFactory(scene);
     this._scene = scene;
     this._root = new TransformNode("city_environment_root", this._scene);
 
@@ -27,13 +31,13 @@ export class EnvironmentManager {
     this._materials = new MaterialLibrary(this._scene);
 
     // 2. Road System (Avenue, T-Intersection, Sidewalks, Curbs, Markings)
-    this._roads = new RoadSystem(this._scene, this._materials);
+    this._roads = new RoadSystem(this._scene, this._materials, this.colliders);
     this._roads.root.parent = this._root;
 
     // 3. Modular Buildings
     this._buildingsRoot = new TransformNode("buildings_root", this._scene);
     this._buildingsRoot.parent = this._root;
-    this._buildingGenerator = new BuildingGenerator(this._scene, this._materials);
+    this._buildingGenerator = new BuildingGenerator(this._scene, this._materials, this.colliders);
 
     for (const preset of CITY_BUILDING_PRESETS) {
       this._buildingGenerator.generate(preset, this._buildingsRoot);
@@ -58,6 +62,7 @@ export class EnvironmentManager {
 
   public dispose(): void {
     console.info("[EnvironmentManager] Disposing modular city block environment...");
+    this.colliders.dispose();
     this._props.dispose();
     this._roads.dispose();
     this._buildingsRoot.dispose(false, true);

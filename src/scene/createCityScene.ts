@@ -1,3 +1,6 @@
+import { PhysicsDebug } from "../physics/PhysicsDebug";
+import { PhysicsManager } from "../physics/PhysicsManager";
+import { DynamicPropFactory } from "../physics/DynamicPropFactory";
 import { Scene } from "@babylonjs/core/scene";
 import { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
@@ -16,6 +19,10 @@ export interface CitySceneResult {
   environment: EnvironmentManager;
   player: PlayerController;
   input: InputService;
+  physics: PhysicsManager;
+  props: DynamicPropFactory;
+  debug: PhysicsDebug;
+  dispose(): void;
 }
 
 /**
@@ -26,12 +33,23 @@ export interface CitySceneResult {
  * - Dedicated Third-Person Spring-Arm Follow Camera with wall obstruction detection
  * - Unified Input Service supporting Keyboard/Mouse, Gamepad, and Mobile Touch virtual controls
  */
-export function createCityScene(
+export async function createCityScene(
   engine: AbstractEngine,
   canvas: HTMLCanvasElement,
   appContainer: HTMLElement
-): CitySceneResult {
+): Promise<CitySceneResult> {
   const scene = new Scene(engine);
+  const cleanup: (() => void)[] = [];
+  let disposed = false;
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    for (let i = cleanup.length - 1; i >= 0; i--) cleanup[i]!();
+    scene.dispose();
+  };
+  try {
+  const physics = await PhysicsManager.create(scene);
+  cleanup.push(() => physics.dispose());
 
   // Atmospheric coastal daylight clear color
   scene.clearColor = new Color4(0.62, 0.76, 0.92, 1.0);
@@ -57,23 +75,31 @@ export function createCityScene(
 
   // 2. Assemble Modular City Environment (Roads, Sidewalks, Curbs, Buildings, Thin Props, 30° Ramp)
   const environment = new EnvironmentManager(scene);
+  cleanup.push(() => environment.dispose());
+  const props = new DynamicPropFactory(physics, environment.materials);
+  cleanup.push(() => props.dispose());
 
   // 3. Initialize Unified Input Service
   const input = new InputService(canvas, appContainer);
+  cleanup.push(() => input.dispose());
 
   // 4. Spawn Player Character Prototype (Avenue roadway facing North down the avenue canyon)
-  const spawnPosition = new Vector3(0, 0, -10.0);
+  const spawnPosition = new Vector3(0, 0.2, -10.0);
   const character = new PlayerCharacter(scene);
   const player = new PlayerController(scene, character, spawnPosition);
+  cleanup.push(() => player.dispose());
 
   // 5. Initialize Dedicated Third-Person Follow Camera
-  const camera = new ThirdPersonCamera(scene, {
+  const camera = new ThirdPersonCamera(scene, physics, {
     defaultDistance: 4.2,
     minDistance: 0.7,
     anchorHeight: 1.45,
   });
+  cleanup.push(() => camera.dispose());
   camera.resetToAnchor(player.position, 0, 0.28);
   scene.activeCamera = camera.camera;
+  const debug = new PhysicsDebug(physics, props, player, appContainer);
+  cleanup.push(() => debug.dispose());
 
   return {
     scene,
@@ -81,5 +107,10 @@ export function createCityScene(
     environment,
     player,
     input,
+    physics,
+    props,
+    debug,
+    dispose,
   };
+  } catch (error) { dispose(); throw error; }
 }

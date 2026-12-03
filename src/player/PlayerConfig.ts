@@ -36,6 +36,6 @@ export const DEFAULT_PLAYER_CONFIG: PlayerConfig = {
   gravity: 14.0, // Tuned for crisp, responsive arcade feel
   stepUpHeight: 0.25,
   maxWalkableSlopeAngle: Math.PI / 6, // 30 degrees (normal.y >= 0.866)
-  characterRadius: 0.40,
+  characterRadius: 0.25,
   characterHeight: 1.80,
 };

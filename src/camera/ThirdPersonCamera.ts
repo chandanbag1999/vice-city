@@ -1,8 +1,9 @@
 import { Scene } from "@babylonjs/core/scene";
 import { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Ray } from "@babylonjs/core/Culling/ray";
-import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { CameraProbe } from "../physics/CameraProbe";
+import { PhysicsManager } from "../physics/PhysicsManager";
+
 import { InputState } from "../input/InputTypes";
 import { CameraConfig, DEFAULT_CAMERA_CONFIG } from "./CameraConfig";
 
@@ -13,7 +14,7 @@ import { CameraConfig, DEFAULT_CAMERA_CONFIG } from "./CameraConfig";
  * - Wall obstruction raycast preventing geometry clipping
  * - Rapid collision pull-in and smooth distance recovery
  * - Pitch clamping and decoupled character-follow damping
- * - Zero in-loop garbage collection allocations
+ * - Reused query state; engine internals have not been allocation-profiled
  */
 export class ThirdPersonCamera {
   private readonly _scene: Scene;
@@ -30,13 +31,10 @@ export class ThirdPersonCamera {
   private readonly _desiredPos = new Vector3();
   private readonly _cameraDir = new Vector3();
   private readonly _lookTarget = new Vector3();
-  private readonly _probeRay: Ray = new Ray(new Vector3(), new Vector3(), 1.0);
-
-  // Obstacle collision predicate (detects building facades, parapets, and solid obstacles)
-  private readonly _isObstacleMesh: (mesh: AbstractMesh) => boolean;
-
-  constructor(scene: Scene, config: Partial<CameraConfig> = {}) {
+  private readonly probe: CameraProbe;
+  constructor(scene: Scene, physics: PhysicsManager, config: Partial<CameraConfig> = {}) {
     this._scene = scene;
+    this.probe = new CameraProbe(physics);
     this._config = { ...DEFAULT_CAMERA_CONFIG, ...config };
     this._currentDistance = this._config.defaultDistance;
 
@@ -46,11 +44,6 @@ export class ThirdPersonCamera {
     this._camera.minZ = 0.15; // Small near clipping plane
     this._camera.maxZ = 250.0;
 
-    this._isObstacleMesh = (mesh: AbstractMesh): boolean => {
-      if (!mesh.isEnabled() || !mesh.isVisible) return false;
-      const name = mesh.name;
-      return name.startsWith("bld_") || name.startsWith("shell_") || name.startsWith("parapet_");
-    };
   }
 
   public get camera(): TargetCamera {
@@ -91,6 +84,8 @@ export class ThirdPersonCamera {
       this._anchor.z + this._cameraDir.z * this._currentDistance
     );
 
+    this.probe.constrain(this._anchor, this._desiredPos);
+    this._lookTarget.copyFrom(this._anchor);
     this._camera.position.copyFrom(this._desiredPos);
     this._camera.setTarget(this._anchor);
   }
@@ -123,33 +118,11 @@ export class ThirdPersonCamera {
 
     this._cameraDir.set(-sinYaw * cosPitch, sinPitch, -cosYaw * cosPitch);
 
-    // 4. Spring-arm Obstruction Probe Raycast
-    const rayOrigin = this._probeRay.origin;
-    rayOrigin.copyFrom(this._anchor);
-
-    const rayDir = this._probeRay.direction;
-    rayDir.copyFrom(this._cameraDir);
-    this._probeRay.length = this._config.defaultDistance;
-
-    const hit = this._scene.pickWithRay(this._probeRay, this._isObstacleMesh, true);
-    let targetDist = this._config.defaultDistance;
-
-    if (hit && hit.hit && hit.distance > 0) {
-      // Geometry obstruction detected: shorten spring arm
-      targetDist = Math.max(this._config.minDistance, hit.distance - this._config.collisionCushion);
-
-      // Fast pull-in when blocked to avoid even a single frame of wall clipping
-      if (targetDist < this._currentDistance) {
-        this._currentDistance = targetDist;
-      } else {
-        const blend = Math.min(1.0, dt * this._config.distanceRecoverySpeed);
-        this._currentDistance += (targetDist - this._currentDistance) * blend;
-      }
-    } else {
-      // No obstruction: smoothly recover toward default follow distance
-      const blend = Math.min(1.0, dt * this._config.distanceRecoverySpeed);
-      this._currentDistance += (this._config.defaultDistance - this._currentDistance) * blend;
-    }
+    this._desiredPos.copyFrom(this._cameraDir).scaleInPlace(this._config.defaultDistance).addInPlace(this._anchor);
+    this.probe.constrain(this._anchor, this._desiredPos);
+    const targetDist = Vector3.Distance(this._anchor, this._desiredPos);
+    this._currentDistance = targetDist < this._currentDistance ? targetDist :
+      this._currentDistance + (targetDist - this._currentDistance) * (1 - Math.exp(-dt * this._config.distanceRecoverySpeed));
 
     // 5. Compute target camera position
     this._desiredPos.set(
@@ -164,6 +137,9 @@ export class ThirdPersonCamera {
     this._camera.position.y += (this._desiredPos.y - this._camera.position.y) * posBlend;
     this._camera.position.z += (this._desiredPos.z - this._camera.position.z) * posBlend;
 
+    // Revalidate the damped final position, not just the desired arm.
+    this.probe.constrain(this._anchor, this._camera.position);
+
     // 7. Look target smoothing
     this._lookTarget.x += (this._anchor.x - this._lookTarget.x) * posBlend;
     this._lookTarget.y += (this._anchor.y - this._lookTarget.y) * posBlend;
@@ -173,6 +149,7 @@ export class ThirdPersonCamera {
   }
 
   public dispose(): void {
+    this.probe.dispose();
     this._camera.dispose();
   }
 }

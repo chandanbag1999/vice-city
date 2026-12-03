@@ -1,9 +1,9 @@
 # System Design Specifications — Vice-City Game Systems
 
 > **Document Type:** Detailed System Design  
-> **Status:** `[VERIFIED]` for Phase 1-3 subsystems; `[PROPOSED]` for subsequent phases  
-> **Target Subsystems:** Locomotion, Vehicles, Traffic, NPC AI, Camera, Streaming, Audio, UI  
-> **Last Verified Date:** 2026-11-18  
+> **Status:** `[VERIFIED]` for Phase 1–4 subsystems (desktop/simulated touch); `[PROPOSED]` for subsequent phases  
+> **Target Subsystems:** Locomotion, Physics, Camera, Vehicles, Traffic, NPC AI, Streaming, Audio, UI  
+> **Last Verified Date:** 2026-12-02  
 
 ---
 
@@ -13,9 +13,9 @@
 Manages player locomotion, state transitions (idle, walk, run, sprint, jump, fall, land), collision response against 3D urban terrain, curb step-up, walkable slopes, horizontal obstacle wall-sliding, and procedural limb animations.
 
 ### 1.2 System Interfaces & Data Flow
-- **Inputs:** `InputService.moveX/moveY`, `InputService.sprint`, `InputService.jump`, camera yaw angle, delta time.
+- **Inputs:** `InputService.moveX/moveY`, `InputService.sprint`, `InputService.jump`, camera yaw angle, fixed physics `dt` (`1/60s`).
 - **Outputs:** Character world position, visual facing rotation, active movement state, speed, ground contact state.
-- **Dependencies:** Babylon.js Core (`Scene`, `TransformNode`, `MeshBuilder`, `Ray`), decoupled procedural or skeletal character model.
+- **Dependencies:** Babylon.js Core (`Scene`, `TransformNode`, `PhysicsCharacterController`), `CharacterStep`, `CollisionLayers`, decoupled procedural or skeletal character model.
 
 ### 1.3 Architectural Design
 ```mermaid
@@ -38,26 +38,24 @@ stateDiagram-v2
     Landing --> Idle: timer expired (0.12s)
 ```
 
-### 1.4 Implementation Approach (Phase 3 Verified)
-- Implemented kinematic controller in `src/player/PlayerController.ts` manipulating a character root `TransformNode`.
+### 1.4 Implementation Approach (Phase 4 Verified)
+- Implemented Havok-backed character controller in `src/player/PlayerController.ts` wrapping `PhysicsCharacterController` (`height: 1.80m`, `radius: 0.25m`, `characterMass: 70`, `characterStrength: 500`) and syncing `PlayerCharacter.rootNode`.
 - Uses stylized retro character model in `src/player/PlayerCharacter.ts` (Cuban shirt, trousers, forward sunglasses visor facing +Z, shoulder/hip pivot nodes with contra-lateral oscillation).
-- Downward ground raycast starts at $Y + stepUpHeight + 0.1$ ($0.35m$) to seamlessly step up onto $0.18m$ curbs and sidewalks without getting snagged.
-- Slope walkability check evaluates surface normal: $N_y \ge \cos(30^\circ) = 0.866$, allowing effortless traversal up to 30° slopes while treating steeper inclines as walls.
-- Horizontal obstacle sliding projects velocity onto the tangent: $\vec{v}_{\parallel} = \vec{v} - \hat{n}(\vec{v} \cdot \hat{n})$.
-- Speeds:
-  - Walk: 2.5 m/s
-  - Jog / Run: 5.5 m/s
+- `CharacterStep` (`src/physics/CharacterStep.ts`) performs 3-phase full-capsule sweeps (up, forward, down) when horizontal progress is blocked on grounded approach, validating a static `CollisionLayers.world` landing and lifting vertically over `0.18m`–`0.20m` curbs (up to `stepUpHeight: 0.25m`).
+- Slope walkability check sets `controller.maxSlopeCosine = Math.cos(Math.PI / 6 + 0.001)` (`30°`), climbing the 30° ramp cleanly while `isJumping` tracking keeps `isGrounded` true during ascent.
+- Speeds (`src/player/PlayerConfig.ts`):
+  - Walk: 2.8 m/s
+  - Jog / Run: 5.6 m/s
   - Sprint: 8.8 m/s
-  - Jump Velocity: 5.2 m/s; Gravity: 19.6 m/s²
+  - Acceleration / Deceleration: 18.0 / 22.0 m/s²
+  - Jump Velocity: 5.8 m/s; Gravity: 14.0 m/s² (matching world gravity in `PhysicsConfig.ts`)
 - Rotates visual mesh toward movement heading with shortest angular difference wrapping ($[-\pi, \pi]$) at 14 rad/s.
 
 ### 1.5 Performance Concerns & Mitigations
-- Pre-allocated scratch vectors (`_scratchTargetVel`, `_scratchDisp`, `_groundRay`, `_forwardRay`) eliminate per-frame garbage collection spikes.
+- Application-level scratch vectors (`_scratchTargetVel`, `support`, `runtime`) are reused on every tick; native `PhysicsCharacterController` and Havok query bindings retain internal transient allocations (unprofiled).
 
 ### 1.6 Verification & Testing
-- Automated test: Character climbs 30° ramp (`ramp_slope_30deg`) and platform without sliding or falling through.
-- Automated test: Character slides along building walls (`bld_*`) without penetrating facades.
-- Automated test: Curb step-up over 0.18m curbs works seamlessly during forward locomotion.
+- Automated tests (`pnpm run test:physics`): Character climbs 30° ramp (`ramp_slope_30deg`) with sustained `isGrounded === true`, traverses 0.18m–0.20m curbs orthogonally and diagonally, collides and slides along building walls (`w1_hotel_azure`), pushes dynamic crates, and respawns only below $Y = -20$.
 
 ---
 
@@ -67,24 +65,24 @@ stateDiagram-v2
 Maintains third-person follow perspective behind the player character, executes spherical orbit look rotations from mouse, touch, or gamepad, and prevents the camera from clipping into walls.
 
 ### 2.2 System Interfaces & Data Flow
-- **Inputs:** `InputState.lookX/lookY`, player position vector, scene obstacle raycast.
+- **Inputs:** `InputState.lookX/lookY`, player position vector, Havok `CameraProbe` volumetric sphere cast.
 - **Outputs:** TargetCamera position, target look vector, yaw and pitch coordinates.
-- **Dependencies:** Babylon.js `TargetCamera`, scene raycast picking against static obstacles (`bld_*`, `shell_*`, `parapet_*`).
+- **Dependencies:** Babylon.js `TargetCamera`, `CameraProbe` (`0.25m` `PhysicsShapeSphere`, `CollisionLayers.camera` colliding strictly with `CollisionLayers.world`).
 
-### 2.3 Spring-Arm Collision Avoidance
+### 2.3 Volumetric Spring-Arm Collision Avoidance
 ```mermaid
 flowchart LR
     Anchor[Character Focus Anchor Y + 1.45m] --> TargetCam[Desired Camera Position Distance 4.2m]
-    Anchor -- Spring-Arm Raycast --> Obstacle{Hit Building?}
-    Obstacle -- Yes --> ClampedCam[Instant Pull-In to Hit Distance - 0.25m Cushion]
+    Anchor -- CameraProbe 0.25m SphereCast --> Obstacle{Hit World?}
+    Obstacle -- Yes --> ClampedCam[Prompt Pull-In + Post-Damping Re-Clamp]
     Obstacle -- No --> SmoothRecover[Smooth Recovery toward 4.2m via Damping]
 ```
 
-### 2.4 Modes & Parameters (Phase 3 Verified)
-- **On-Foot Follow:** Default distance 4.2m, min distance 0.7m, anchor height 1.45m, FOV 0.82 rad (~47° vertical, ~75° horizontal).
-- **Pitch Clamping:** Clamped between -0.35 rad (~-20°, looking up) and +1.10 rad (~+63°, looking down).
-- **Collision Cushion:** 0.25m distance cushion prevents near-plane polygon clipping through building exteriors.
-- **Zero Allocations:** Pre-allocated member vectors and rays.
+### 2.4 Modes & Parameters (Phase 4 Verified)
+- **On-Foot Follow (`src/camera/CameraConfig.ts`):** Default distance 4.2m, min distance 0.7m, max distance 7.0m, anchor height 1.45m, FOV 1.10 rad (~63° vertical).
+- **Pitch Clamping:** Clamped between -0.15 rad (~-8.6°, looking slightly up) and +1.35 rad (~+77.3°, looking down).
+- **Volumetric Probe Cushion:** `0.25m` sphere radius with 0.01 fraction margin prevents near-plane (`0.15m`) clipping through walls and ground even after position damping.
+- **Reset & Scratch Reuse:** `resetToAnchor` initializes `_lookTarget` consistently; application vectors and `ShapeCastResult` instances are pre-allocated.
 
 ---
 

@@ -1,3 +1,4 @@
+import { StaticColliderFactory } from "../../physics/StaticColliderFactory";
 import { Scene } from "@babylonjs/core/scene";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -20,7 +21,7 @@ export class BuildingGenerator {
   private readonly _scene: Scene;
   private readonly _materials: MaterialLibrary;
 
-  constructor(scene: Scene, materials: MaterialLibrary) {
+  constructor(scene: Scene, materials: MaterialLibrary, private readonly colliders: StaticColliderFactory) {
     this._scene = scene;
     this._materials = materials;
   }
@@ -52,6 +53,9 @@ export class BuildingGenerator {
       this._scene
     );
     mainShell.position.set(0, totalHeight / 2, 0);
+    mainShell.parent = buildingRoot;
+    this.colliders.register(mainShell);
+    mainShell.parent = null;
     facadeMeshes.push(mainShell);
 
     // --- 2. Ground Floor Shopfront Details ---

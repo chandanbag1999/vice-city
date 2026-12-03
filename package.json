@@ -10,10 +10,12 @@
     "typecheck": "tsc --noEmit",
     "test:browser": "node scripts/test-cdp.mjs",
     "test:cdp": "node scripts/test-cdp.mjs",
-    "test:sustained": "node scripts/test-sustained.mjs"
+    "test:sustained": "node scripts/test-sustained.mjs",
+    "test:physics": "node scripts/test-physics.mjs"
   },
   "dependencies": {
-    "@babylonjs/core": "9.35.0"
+    "@babylonjs/core": "9.35.0",
+    "@babylonjs/havok": "1.3.14"
   },
   "devDependencies": {
     "typescript": "7.0.2",

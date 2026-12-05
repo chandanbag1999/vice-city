@@ -23,7 +23,13 @@ export class LODManager {
     estimatedGeometryKb: 0,
   };
 
+  private _lodDistanceScale = 1.0;
+
   constructor(private readonly config: WorldConfig = DEFAULT_WORLD_CONFIG) {}
+
+  public setLodDistanceScale(scale: number): void {
+    this._lodDistanceScale = Math.max(0.5, Math.min(1.5, scale));
+  }
 
   public update(chunks: Iterable<WorldChunk>, focusX: number, focusZ: number): Readonly<LODSummaryStats> {
     let lod0Count = 0;
@@ -31,13 +37,14 @@ export class LODManager {
     let lod2Count = 0;
     let activeTrianglesApprox = 0;
     let estimatedGeometryKb = 0;
+    const invScale = 1 / this._lodDistanceScale;
 
     for (const chunk of chunks) {
       if (!chunk.isResident) continue;
 
       const dx = chunk.descriptor.bounds.originX - focusX;
       const dz = chunk.descriptor.bounds.originZ - focusZ;
-      const dist = Math.hypot(dx, dz);
+      const dist = Math.hypot(dx, dz) * invScale;
 
       const nextLod = this.selectLodWithHysteresis(chunk.activeLod, dist, chunk.state === "CACHED");
       if (!chunk.lodApplied || nextLod !== chunk.activeLod) {

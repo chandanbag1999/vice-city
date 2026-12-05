@@ -65,6 +65,14 @@ export class Telemetry {
   private _geomMemorySummary = "--";
   private _wasmHeapMb: number | null = null;
 
+  // Graphics, lighting, shadows & mission timing telemetry
+  private _graphicsSummary = "--";
+  private _renderScaleSummary = "100%";
+  private _lightsSummary = "--";
+  private _shadowsSummary = "--";
+  private _texEstSummary = "--";
+  private _missionStepMs = 0;
+
   constructor(
     container: HTMLElement,
     engine: AbstractEngine,
@@ -160,6 +168,18 @@ export class Telemetry {
         <span class="telemetry-value" id="telemGeomMem">--</span>
       </div>
       <div class="telemetry-row">
+        <span class="telemetry-label">Graphics / Time:</span>
+        <span class="telemetry-value" id="telemGraphics">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Scale / Lights / Shd:</span>
+        <span class="telemetry-value" id="telemLightingShadows">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Est. Tex / Mission:</span>
+        <span class="telemetry-value" id="telemTexMission">--</span>
+      </div>
+      <div class="telemetry-row">
         <span class="telemetry-label">WASM Heap:</span>
         <span class="telemetry-value" id="telemWasmHeap">--</span>
       </div>
@@ -240,6 +260,9 @@ export class Telemetry {
     const streamingEl = document.getElementById("telemStreaming");
     const streamTimingEl = document.getElementById("telemStreamTiming");
     const geomMemEl = document.getElementById("telemGeomMem");
+    const graphicsEl = document.getElementById("telemGraphics");
+    const lightingShadowsEl = document.getElementById("telemLightingShadows");
+    const texMissionEl = document.getElementById("telemTexMission");
     const wasmHeapEl = document.getElementById("telemWasmHeap");
     const jsHeapEl = document.getElementById("telemJsHeap");
     const vehicleEl = document.getElementById("telemVehicle");
@@ -308,6 +331,13 @@ export class Telemetry {
     if (streamingEl) streamingEl.textContent = this._streamSummary;
     if (streamTimingEl) streamTimingEl.textContent = this._streamTiming;
     if (geomMemEl) geomMemEl.textContent = this._geomMemorySummary;
+    if (graphicsEl) graphicsEl.textContent = this._graphicsSummary;
+    if (lightingShadowsEl) {
+      lightingShadowsEl.textContent = `${this._renderScaleSummary} | ${this._lightsSummary} | ${this._shadowsSummary}`;
+    }
+    if (texMissionEl) {
+      texMissionEl.textContent = `${this._texEstSummary} | ${this._missionStepMs.toFixed(2)} ms`;
+    }
     if (wasmHeapEl) {
       wasmHeapEl.textContent = this._wasmHeapMb !== null ? `${this._wasmHeapMb.toFixed(1)} MB` : "N/A";
     }
@@ -402,6 +432,22 @@ export class Telemetry {
     this._streamTiming = timing;
     this._geomMemorySummary = geomMemSummary;
     this._wasmHeapMb = wasmHeapMb;
+  }
+
+  public updateGraphics(
+    presetSummary: string,
+    renderScaleSummary: string,
+    lightsSummary: string,
+    shadowsSummary: string,
+    texEstSummary: string,
+    missionStepMs: number
+  ): void {
+    this._graphicsSummary = presetSummary;
+    this._renderScaleSummary = renderScaleSummary;
+    this._lightsSummary = lightsSummary;
+    this._shadowsSummary = shadowsSummary;
+    this._texEstSummary = texEstSummary;
+    this._missionStepMs = missionStepMs;
   }
 
   public setStatus(status: string): void {

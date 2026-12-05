@@ -20,10 +20,12 @@ export class PedestrianVisualTemplates {
   private readonly _headTemplate: Mesh;
   private readonly _hairTemplate: Mesh;
   private readonly _armTemplate: Mesh;
+  private readonly _shoeTemplate: Mesh;
 
   constructor(scene: Scene) {
     const skinMat = this.makeMat(scene, "ped_skin", "#cfa080", 0.72, 0.0);
     const hairMat = this.makeMat(scene, "ped_hair", "#26201a", 0.82, 0.0);
+    const shoeMat = this.makeMat(scene, "ped_shoe", "#e2e8f0", 0.50, 0.08);
     const shirtMats = PEDESTRIAN_SHIRT_HEXES.map((hex, i) =>
       this.makeMat(scene, `ped_shirt_${i}`, hex, 0.68, 0.04)
     );
@@ -31,7 +33,12 @@ export class PedestrianVisualTemplates {
       this.makeMat(scene, `ped_pants_${i}`, hex, 0.76, 0.04)
     );
 
-    const baseTorso = MeshBuilder.CreateBox("ped_tpl_torso", { width: 0.44, height: 0.54, depth: 0.24 }, scene);
+    const baseTorso = MeshBuilder.CreateCylinder(
+      "ped_tpl_torso",
+      { height: 0.52, diameterTop: 0.44, diameterBottom: 0.36, tessellation: 8 },
+      scene
+    );
+    baseTorso.scaling.set(1.02, 1.0, 0.56);
     baseTorso.isVisible = false;
     baseTorso.isPickable = false;
     for (let i = 0; i < shirtMats.length; i++) {
@@ -42,7 +49,11 @@ export class PedestrianVisualTemplates {
       this._torsoTemplates.push(m);
     }
 
-    const baseLeg = MeshBuilder.CreateBox("ped_tpl_leg", { width: 0.15, height: 0.68, depth: 0.16 }, scene);
+    const baseLeg = MeshBuilder.CreateCylinder(
+      "ped_tpl_leg",
+      { height: 0.58, diameterTop: 0.16, diameterBottom: 0.13, tessellation: 8 },
+      scene
+    );
     baseLeg.isVisible = false;
     baseLeg.isPickable = false;
     for (let i = 0; i < pantsMats.length; i++) {
@@ -53,20 +64,42 @@ export class PedestrianVisualTemplates {
       this._legsTemplates.push(m);
     }
 
-    this._headTemplate = MeshBuilder.CreateBox("ped_tpl_head", { width: 0.30, height: 0.30, depth: 0.30 }, scene);
+    this._headTemplate = MeshBuilder.CreateCylinder(
+      "ped_tpl_head",
+      { height: 0.25, diameterTop: 0.24, diameterBottom: 0.19, tessellation: 8 },
+      scene
+    );
     this._headTemplate.material = skinMat;
     this._headTemplate.isVisible = false;
     this._headTemplate.isPickable = false;
 
-    this._hairTemplate = MeshBuilder.CreateBox("ped_tpl_hair", { width: 0.32, height: 0.10, depth: 0.32 }, scene);
+    this._hairTemplate = MeshBuilder.CreateSphere(
+      "ped_tpl_hair",
+      { diameter: 0.25, segments: 5 },
+      scene
+    );
+    this._hairTemplate.scaling.set(0.95, 0.70, 1.05);
     this._hairTemplate.material = hairMat;
     this._hairTemplate.isVisible = false;
     this._hairTemplate.isPickable = false;
 
-    this._armTemplate = MeshBuilder.CreateBox("ped_tpl_arm", { width: 0.13, height: 0.50, depth: 0.14 }, scene);
+    this._armTemplate = MeshBuilder.CreateCylinder(
+      "ped_tpl_arm",
+      { height: 0.48, diameterTop: 0.125, diameterBottom: 0.095, tessellation: 7 },
+      scene
+    );
     this._armTemplate.material = skinMat;
     this._armTemplate.isVisible = false;
     this._armTemplate.isPickable = false;
+
+    this._shoeTemplate = MeshBuilder.CreateBox(
+      "ped_tpl_shoe",
+      { width: 0.13, height: 0.09, depth: 0.22 },
+      scene
+    );
+    this._shoeTemplate.material = shoeMat;
+    this._shoeTemplate.isVisible = false;
+    this._shoeTemplate.isPickable = false;
   }
 
   private makeMat(
@@ -80,6 +113,7 @@ export class PedestrianVisualTemplates {
     mat.albedoColor = Color3.FromHexString(hex);
     mat.roughness = roughness;
     mat.metallic = metallic;
+    mat.maxSimultaneousLights = 6;
     this._materials.push(mat);
     return mat;
   }
@@ -130,27 +164,35 @@ export class PedestrianVisualTemplates {
     rightArm.isPickable = false;
 
     const leftLegPivot = new TransformNode(`ped_ll_piv_${variantIndex}`, scene);
-    leftLegPivot.position.set(-0.12, 0.68, 0);
+    leftLegPivot.position.set(-0.11, 0.66, 0);
     leftLegPivot.parent = parent;
     const leftLeg = pantsTpl.createInstance(`ped_ll_${variantIndex}`);
-    leftLeg.position.set(0, -0.34, 0);
+    leftLeg.position.set(0, -0.29, 0);
     leftLeg.parent = leftLegPivot;
     leftLeg.isPickable = false;
+    const leftShoe = this._shoeTemplate.createInstance(`ped_ls_${variantIndex}`);
+    leftShoe.position.set(0, -0.61, 0.04);
+    leftShoe.parent = leftLegPivot;
+    leftShoe.isPickable = false;
 
     const rightLegPivot = new TransformNode(`ped_rl_piv_${variantIndex}`, scene);
-    rightLegPivot.position.set(0.12, 0.68, 0);
+    rightLegPivot.position.set(0.11, 0.66, 0);
     rightLegPivot.parent = parent;
     const rightLeg = pantsTpl.createInstance(`ped_rl_${variantIndex}`);
-    rightLeg.position.set(0, -0.34, 0);
+    rightLeg.position.set(0, -0.29, 0);
     rightLeg.parent = rightLegPivot;
     rightLeg.isPickable = false;
+    const rightShoe = this._shoeTemplate.createInstance(`ped_rs_${variantIndex}`);
+    rightShoe.position.set(0, -0.61, 0.04);
+    rightShoe.parent = rightLegPivot;
+    rightShoe.isPickable = false;
 
     return {
       leftArmPivot,
       rightArmPivot,
       leftLegPivot,
       rightLegPivot,
-      instances: [torso, head, hair, leftArm, rightArm, leftLeg, rightLeg],
+      instances: [torso, head, hair, leftArm, rightArm, leftLeg, leftShoe, rightLeg, rightShoe],
     };
   }
 
@@ -162,6 +204,7 @@ export class PedestrianVisualTemplates {
     this._headTemplate.dispose(false, true);
     this._hairTemplate.dispose(false, true);
     this._armTemplate.dispose(false, true);
+    this._shoeTemplate.dispose(false, true);
     for (const mat of this._materials) mat.dispose();
     this._materials.length = 0;
   }

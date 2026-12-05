@@ -153,8 +153,18 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
     console.log(`Navigating to http://localhost:${PORT}/...`);
     await client.send("Page.navigate", { url: `http://localhost:${PORT}/` });
 
-    console.log("Waiting 3500ms for Havok WASM + scene initialization...");
-    await delay(3500);
+    console.log("Waiting for Havok WASM + scene + shader warmup...");
+    for (let i = 0; i < 40; i++) {
+      await delay(300);
+      const r = await client.send("Runtime.evaluate", {
+        expression: `({
+          status: document.getElementById('telemStatus')?.textContent ?? '',
+          fps: Number(document.getElementById('telemFpsCurrent')?.textContent ?? '0')
+        })`,
+        returnByValue: true,
+      });
+      if (r.result.value?.status === "Running" && r.result.value?.fps >= 15 && i >= 12) break;
+    }
 
     // 1. Initial State Check
     const initialEval = await client.send("Runtime.evaluate", {

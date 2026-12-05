@@ -1,7 +1,7 @@
 # System Architecture Specification — Vice-City Engine
 
 > **Document Type:** Software & Engine Architecture  
-> **Status:** Core, Environment, Input, Cameras, Player, Havok Physics V2 & Drivable Vehicle `[VERIFIED]` / Downstream Subsystems `[PROPOSED]`  
+> **Status:** Phase 1–9 Subsystems (Core, Physics, Vehicles, Ambient AI, Streaming, Missions, Atmospheric Graphics, Offline KTX2/Meshopt) `[VERIFIED - DESKTOP]` / Physical Mobile & Audio (`Phase 10`) `[PROPOSED]`  
 > **Target Platform:** Web (Desktop & Mobile)  
 > **Primary Technologies:** TypeScript, Babylon.js (`9.35.0`), WebGPU / WebGL 2, Havok Physics V2 (`1.3.14`)  
 > **Last Verified Date:** 2026-12-05  
@@ -304,7 +304,7 @@ graph TD
 
 WebGPU and WebGL GPU buffers must be explicitly released:
 
-1. **Asset Disposal:** When a chunk is unloaded, chunk-owned nodes dispose mesh geometry ONLY while shared `MaterialLibrary` shaders and cached GLB `AssetContainer`s remain alive on `ChunkResourceRegistry`. Under WebGPU, `ChunkManager` also invokes `WebGPUCacheBindGroups.ResetCache()` every 10 chunk unloads (and on disposal) so Babylon's static bind-group cache does not retain dead chunk UBO trie nodes indefinitely:
+1. **Asset Disposal:** When a chunk is unloaded, chunk-owned nodes dispose mesh geometry ONLY while shared `MaterialLibrary` shaders and cached GLB `AssetContainer`s remain alive on `ChunkResourceRegistry`. Under WebGPU, `ChunkManager` invokes `WebGPUCacheBindGroups.ResetCache()` every 4 chunk unloads (and on disposal), and `ShadowManager`/`PostProcessManager` invoke `WebGPUCacheBindGroups.ResetCache()` whenever shadow generators or bloom pipelines are rebuilt/disposed so Babylon's static bind-group cache does not retain dead UBO trie nodes indefinitely:
    ```typescript
    root.dispose(false, false); // Dispose chunk geometry while preserving shared materials
    ```
@@ -355,4 +355,5 @@ The engine incorporates a non-intrusive runtime telemetry collector (`src/ui/Tel
 - **Draw Calls**: Reported only if exposed by the active engine (`N/A` on WebGPU/current Babylon Engine).
 - **Physics Debug Inspector (`src/physics/PhysicsDebug.ts`)**: Optional `F4` toggle for `PhysicsViewer` collider shapes and player capsule wireframe (`OFF` by default).
 - **WASM Heap & Synchronized Speedometer (`src/ui/Telemetry.ts` + `src/ui/VehicleHUD.ts`)**: Exposes `PhysicsManager.getWasmHeapBytes()` alongside Chromium `usedJSHeapSize` and scene geometry estimates (retaining `[UNVERIFIED]` for the OS multi-process `< 900 MB` budget), while pushing immediate DOM speed updates from shared `vehicles.runtimeState.speedKmh` without lagging intervals.
-- **Mission & Interaction Runtime (`src/missions/`, `src/interactions/`, `src/progression/`, `src/navigation/ObjectiveNavigation.ts`, `src/ui/`)**: Fixed-60-Hz simulation-stepped mission FSM (`stepMissionsSubstep`), anti-tunneling swept XZ `CheckpointTrigger` checks, non-loading 24-block road-lattice BFS routing, persistent `localStorage` progression (`vice_city_progression_v1`), pre-cached Canvas 2D `Minimap`, `ObjectiveCompass`, `MissionHUD`, blocking `DialoguePanel` with input freeze, mobile `ACT` prompt, and optional `F8` `MissionDebug`.
+- **Mission & Interaction Runtime (`src/missions/`, `src/interactions/`, `src/progression/`, `src/navigation/ObjectiveNavigation.ts`, `src/ui/`):** Fixed-60-Hz simulation-stepped mission FSM (`stepMissionsSubstep`), anti-tunneling swept XZ `CheckpointTrigger` checks, non-loading 24-block road-lattice BFS routing, persistent `localStorage` progression (`vice_city_progression_v1`), pre-cached Canvas 2D `Minimap`, `ObjectiveCompass`, `MissionHUD`, blocking `DialoguePanel` with input freeze, mobile `ACT` prompt, and optional `F8` `MissionDebug`.
+- **Atmospheric Graphics, Shadows, Adaptive Quality & Settings (`src/rendering/`, `src/assets/CompressedAssetConfig.ts`, `src/ui/GraphicsSettings.ts`, `src/ui/GraphicsDebug.ts`):** 24h `DayNightCycle`, unlit LUT `SkySystem` + `AtmosphereController` fog, invariant-enabled streetlamp/headlight `LightingManager` pool, chunk-scoped `ShadowManager` (`off | standard | cascaded`), `high`-tier `PostProcessManager` bloom, hysteresis `AdaptiveQualityController`, offline `/decoders/` KTX2 & Meshopt loader status, `[G]` interactive settings modal (`vice_city_graphics_v1`), and optional `F9` `GraphicsDebug` (`OFF` by default).

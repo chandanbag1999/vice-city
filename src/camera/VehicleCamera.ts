@@ -68,7 +68,7 @@ export class VehicleCamera {
     this._camera = new TargetCamera("vehicleThirdPersonCamera", new Vector3(0, 3, -6), scene);
     this._camera.fov = this._config.baseFov;
     this._camera.minZ = 0.2;
-    this._camera.maxZ = 320.0;
+    this._camera.maxZ = 750.0;
   }
 
   public get camera(): TargetCamera {

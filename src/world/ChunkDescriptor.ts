@@ -125,17 +125,41 @@ export function buildChunkDescriptor(
     });
 
     if (corner.hasGlbKiosk) {
-      glbAssets.push({
-        assetId: "coastal_kiosk",
-        localX: -10.5,
-        localY: SIDEWALK_Y,
-        localZ: -10.5,
-        rotationY: Math.PI / 4,
-        scale: 1.0,
-        colliderSizeX: 1.6,
-        colliderSizeY: 2.6,
-        colliderSizeZ: 1.6,
-      });
+      glbAssets.push(
+        {
+          assetId: "coastal_kiosk",
+          localX: -10.5,
+          localY: SIDEWALK_Y,
+          localZ: -10.5,
+          rotationY: Math.PI / 4,
+          scale: 1.0,
+          colliderSizeX: 1.6,
+          colliderSizeY: 2.6,
+          colliderSizeZ: 1.6,
+        },
+        {
+          assetId: "coastal_planter_meshopt",
+          localX: -8.3,
+          localY: SIDEWALK_Y,
+          localZ: -10.5,
+          rotationY: 0,
+          scale: 1.0,
+          colliderSizeX: 0.9,
+          colliderSizeY: 0.75,
+          colliderSizeZ: 0.9,
+        },
+        {
+          assetId: "coastal_signage_ktx2",
+          localX: -10.5,
+          localY: SIDEWALK_Y,
+          localZ: -8.3,
+          rotationY: Math.PI / 4,
+          scale: 1.0,
+          colliderSizeX: 0.75,
+          colliderSizeY: 2.4,
+          colliderSizeZ: 0.35,
+        }
+      );
     }
   }
 

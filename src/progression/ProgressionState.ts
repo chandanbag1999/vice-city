@@ -10,6 +10,7 @@ export interface ProgressionSnapshot {
 
 const STORAGE_KEY = "vice_city_progression_v1";
 const REPLAY_REWARD_MULTIPLIER = 0.5;
+const MAX_RETAINED_RUN_TOKENS = 16;
 
 /**
  * Tracks player credits, completed mission IDs, per-mission completion counts,
@@ -75,6 +76,11 @@ export class ProgressionState {
       return 0;
     }
     this._rewardedRunTokens.add(key);
+    while (this._rewardedRunTokens.size > MAX_RETAINED_RUN_TOKENS) {
+      const oldest = this._rewardedRunTokens.values().next().value;
+      if (oldest === undefined) break;
+      this._rewardedRunTokens.delete(oldest);
+    }
 
     const prevCount = this._completionCounts.get(missionId) ?? 0;
     const granted =

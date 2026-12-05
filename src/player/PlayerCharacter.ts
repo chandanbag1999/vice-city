@@ -7,24 +7,21 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { PlayerMovementState } from "./PlayerState";
 
 /**
- * Procedural stylized 3D character placeholder model (100% Original IP):
- * - Hierarchical transform structure: root -> visual -> torso/head/limbs
- * - Distinct forward indicator (sunglasses/visor at +Z)
- * - Lightweight procedural limb swing animation during walk/run/jump
- * - Fully modular and cleanly replaceable by future GLB skeletal models
+ * Stylized low-poly original retro-coastal hero character (100% Original IP):
+ * - Proportioned athletic silhouette with tapered chest, rolled linen sleeves, open resort collar,
+ *   fitted belt, contoured chinos, two-tone sneakers, sculpted jaw/hair, and aviator sunglasses (+Z)
+ * - Strictly preserves the 1.80m collider alignment, shoulder/hip pivots, and contra-lateral swing
  */
 export class PlayerCharacter {
   private readonly _scene: Scene;
   private readonly _rootNode: TransformNode;
   private readonly _visualNode: TransformNode;
 
-  // Limb pivot nodes for procedural animation
   private readonly _leftArmPivot: TransformNode;
   private readonly _rightArmPivot: TransformNode;
   private readonly _leftLegPivot: TransformNode;
   private readonly _rightLegPivot: TransformNode;
 
-  // Meshes & Materials for disposal
   private readonly _meshes: Mesh[] = [];
   private readonly _materials: PBRMaterial[] = [];
 
@@ -33,167 +30,280 @@ export class PlayerCharacter {
   constructor(scene: Scene) {
     this._scene = scene;
 
-    // 1. Root transform node positioned at character feet in world space
     this._rootNode = new TransformNode("player_root", this._scene);
-
-    // 2. Visual container rotating to face movement heading
     this._visualNode = new TransformNode("player_visual", this._scene);
     this._visualNode.parent = this._rootNode;
 
-    // 3. Shared PBR materials for the stylized character
-    const shirtMat = this.createMaterial("char_shirt", "#1e968a", 0.65, 0.05); // Retro teal Cuban shirt
-    const pantsMat = this.createMaterial("char_pants", "#232b38", 0.75, 0.05); // Charcoal trousers
-    const skinMat = this.createMaterial("char_skin", "#d9a584", 0.70, 0.0); // Warm skin tone
-    const hairMat = this.createMaterial("char_hair", "#2b221a", 0.80, 0.0); // Dark brown hair
-    const visorMat = this.createMaterial("char_visor", "#111417", 0.15, 0.90); // Dark sunglasses
-    const shoeMat = this.createMaterial("char_shoes", "#e2e8f0", 0.50, 0.1); // White sneakers
+    // Cohesive retro-coastal material palette (supports up to 6 scene lights)
+    const shirtMat = this.createMaterial("char_shirt", "#1ba39c", 0.62, 0.04); // Coastal teal linen shirt
+    const collarMat = this.createMaterial("char_collar", "#f4f1ea", 0.60, 0.02); // Crisp cream tee & trim
+    const pantsMat = this.createMaterial("char_pants", "#232e3f", 0.74, 0.05); // Deep navy tailored trousers
+    const beltMat = this.createMaterial("char_belt", "#3b2314", 0.45, 0.15); // Leather belt
+    const buckleMat = this.createMaterial("char_buckle", "#eab308", 0.22, 0.88); // Gold buckle
+    const skinMat = this.createMaterial("char_skin", "#db9e7a", 0.68, 0.0);
+    const hairMat = this.createMaterial("char_hair", "#2b1d14", 0.78, 0.05);
+    const visorMat = this.createMaterial("char_visor", "#10161e", 0.10, 0.92);
+    const shoeMat = this.createMaterial("char_shoes", "#f8fafc", 0.45, 0.08);
+    const soleMat = this.createMaterial("char_sole", "#94a3b8", 0.70, 0.05);
 
-    // 4. Torso / Upper Body (Center at Y = 1.15m)
-    const torso = MeshBuilder.CreateBox(
-      "char_torso",
-      { width: 0.50, height: 0.60, depth: 0.28 },
+    // 1. Sculpted Upper Torso & Tapered Waist
+    const chest = MeshBuilder.CreateCylinder(
+      "char_chest",
+      { height: 0.36, diameterTop: 0.50, diameterBottom: 0.42, tessellation: 10 },
       this._scene
     );
-    torso.position.set(0, 1.15, 0);
-    torso.material = shirtMat;
-    torso.parent = this._visualNode;
-    this._meshes.push(torso);
+    chest.scaling.set(1.06, 1.0, 0.56);
+    chest.position.set(0, 1.24, 0);
+    chest.material = shirtMat;
+    chest.parent = this._visualNode;
+    this._meshes.push(chest);
 
-    // 5. Hips / Pelvis (Center at Y = 0.82m)
-    const hips = MeshBuilder.CreateBox(
+    const waist = MeshBuilder.CreateCylinder(
+      "char_waist",
+      { height: 0.24, diameterTop: 0.42, diameterBottom: 0.38, tessellation: 10 },
+      this._scene
+    );
+    waist.scaling.set(1.02, 1.0, 0.56);
+    waist.position.set(0, 0.96, 0);
+    waist.material = shirtMat;
+    waist.parent = this._visualNode;
+    this._meshes.push(waist);
+
+    // Open V-collar & cream undershirt insert (+Z chest front)
+    const undershirt = MeshBuilder.CreateBox(
+      "char_undershirt",
+      { width: 0.14, height: 0.26, depth: 0.04 },
+      this._scene
+    );
+    undershirt.position.set(0, 1.28, 0.125);
+    undershirt.material = collarMat;
+    undershirt.parent = this._visualNode;
+    this._meshes.push(undershirt);
+
+    for (const side of [-1, 1]) {
+      const lapel = MeshBuilder.CreateBox(
+        `char_lapel_${side}`,
+        { width: 0.09, height: 0.24, depth: 0.05 },
+        this._scene
+      );
+      lapel.position.set(side * 0.10, 1.29, 0.125);
+      lapel.rotation.z = side * -0.18;
+      lapel.material = shirtMat;
+      lapel.parent = this._visualNode;
+      this._meshes.push(lapel);
+    }
+
+    // Belt + Gold Buckle + Pelvis
+    const belt = MeshBuilder.CreateCylinder(
+      "char_belt",
+      { height: 0.07, diameter: 0.41, tessellation: 10 },
+      this._scene
+    );
+    belt.scaling.set(1.02, 1.0, 0.60);
+    belt.position.set(0, 0.85, 0);
+    belt.material = beltMat;
+    belt.parent = this._visualNode;
+    this._meshes.push(belt);
+
+    const buckle = MeshBuilder.CreateBox(
+      "char_buckle",
+      { width: 0.08, height: 0.06, depth: 0.03 },
+      this._scene
+    );
+    buckle.position.set(0, 0.85, 0.128);
+    buckle.material = buckleMat;
+    buckle.parent = this._visualNode;
+    this._meshes.push(buckle);
+
+    const hips = MeshBuilder.CreateCylinder(
       "char_hips",
-      { width: 0.44, height: 0.22, depth: 0.26 },
+      { height: 0.16, diameterTop: 0.40, diameterBottom: 0.42, tessellation: 10 },
       this._scene
     );
-    hips.position.set(0, 0.82, 0);
+    hips.scaling.set(1.02, 1.0, 0.60);
+    hips.position.set(0, 0.76, 0);
     hips.material = pantsMat;
     hips.parent = this._visualNode;
     this._meshes.push(hips);
 
-    // 6. Neck & Head (Neck Y = 1.48m, Head Y = 1.62m)
+    // 2. Neck, Contoured Head, Styled Hair & Retro Aviators
     const neck = MeshBuilder.CreateCylinder(
       "char_neck",
-      { height: 0.12, diameter: 0.16, tessellation: 10 },
+      { height: 0.12, diameterTop: 0.13, diameterBottom: 0.15, tessellation: 10 },
       this._scene
     );
-    neck.position.set(0, 1.48, 0);
+    neck.position.set(0, 1.47, 0);
     neck.material = skinMat;
     neck.parent = this._visualNode;
     this._meshes.push(neck);
 
-    const head = MeshBuilder.CreateBox(
+    const head = MeshBuilder.CreateCylinder(
       "char_head",
-      { width: 0.28, height: 0.30, depth: 0.28 },
+      { height: 0.25, diameterTop: 0.25, diameterBottom: 0.20, tessellation: 10 },
       this._scene
     );
-    head.position.set(0, 1.66, 0);
+    head.scaling.set(0.92, 1.0, 1.05);
+    head.position.set(0, 1.63, 0.01);
     head.material = skinMat;
     head.parent = this._visualNode;
     this._meshes.push(head);
 
-    // Hair Top
-    const hair = MeshBuilder.CreateBox(
-      "char_hair",
-      { width: 0.30, height: 0.12, depth: 0.30 },
+    const cranium = MeshBuilder.CreateSphere(
+      "char_cranium",
+      { diameter: 0.24, segments: 6 },
       this._scene
     );
-    hair.position.set(0, 1.77, -0.02);
-    hair.material = hairMat;
-    hair.parent = this._visualNode;
-    this._meshes.push(hair);
+    cranium.scaling.set(0.95, 0.72, 1.06);
+    cranium.position.set(0, 1.72, 0.0);
+    cranium.material = hairMat;
+    cranium.parent = this._visualNode;
+    this._meshes.push(cranium);
 
-    // Sunglasses / Visor on Front Face (+Z) - clearly establishes forward heading
+    const pompadour = MeshBuilder.CreateBox(
+      "char_hair_crest",
+      { width: 0.20, height: 0.08, depth: 0.22 },
+      this._scene
+    );
+    pompadour.position.set(0, 1.77, 0.03);
+    pompadour.rotation.x = -0.14;
+    pompadour.material = hairMat;
+    pompadour.parent = this._visualNode;
+    this._meshes.push(pompadour);
+
     const visor = MeshBuilder.CreateBox(
       "char_visor",
-      { width: 0.26, height: 0.08, depth: 0.06 },
+      { width: 0.21, height: 0.06, depth: 0.05 },
       this._scene
     );
-    visor.position.set(0, 1.68, 0.14);
+    visor.position.set(0, 1.66, 0.12);
     visor.material = visorMat;
     visor.parent = this._visualNode;
     this._meshes.push(visor);
 
-    // 7. Arms with Shoulder Pivots (Y = 1.38m)
-    // Left Arm
-    this._leftArmPivot = new TransformNode("char_left_arm_pivot", this._scene);
-    this._leftArmPivot.position.set(-0.32, 1.40, 0);
-    this._leftArmPivot.parent = this._visualNode;
-
-    const leftArm = MeshBuilder.CreateBox(
-      "char_left_arm",
-      { width: 0.14, height: 0.54, depth: 0.14 },
+    const frameBar = MeshBuilder.CreateBox(
+      "char_visor_bar",
+      { width: 0.22, height: 0.02, depth: 0.03 },
       this._scene
     );
-    leftArm.position.set(0, -0.24, 0);
-    leftArm.material = skinMat;
-    leftArm.parent = this._leftArmPivot;
-    this._meshes.push(leftArm);
+    frameBar.position.set(0, 1.685, 0.13);
+    frameBar.material = buckleMat;
+    frameBar.parent = this._visualNode;
+    this._meshes.push(frameBar);
 
-    // Right Arm
-    this._rightArmPivot = new TransformNode("char_right_arm_pivot", this._scene);
-    this._rightArmPivot.position.set(0.32, 1.40, 0);
-    this._rightArmPivot.parent = this._visualNode;
+    // 3. Articulated Shoulders, Rolled Sleeves & Tapered Arms + Hands
+    this._leftArmPivot = this.buildArm("left", -0.29, shirtMat, skinMat, collarMat);
+    this._rightArmPivot = this.buildArm("right", 0.29, shirtMat, skinMat, collarMat);
 
-    const rightArm = MeshBuilder.CreateBox(
-      "char_right_arm",
-      { width: 0.14, height: 0.54, depth: 0.14 },
+    // 4. Articulated Tapered Trousers & Two-Tone Sneakers
+    this._leftLegPivot = this.buildLeg("left", -0.115, pantsMat, shoeMat, soleMat);
+    this._rightLegPivot = this.buildLeg("right", 0.115, pantsMat, shoeMat, soleMat);
+  }
+
+  private buildArm(
+    sideTag: string,
+    offsetX: number,
+    shirtMat: PBRMaterial,
+    skinMat: PBRMaterial,
+    trimMat: PBRMaterial
+  ): TransformNode {
+    const pivot = new TransformNode(`char_${sideTag}_arm_pivot`, this._scene);
+    pivot.position.set(offsetX, 1.37, 0);
+    pivot.parent = this._visualNode;
+
+    const shoulderCap = MeshBuilder.CreateSphere(
+      `char_${sideTag}_shoulder`,
+      { diameter: 0.15, segments: 5 },
       this._scene
     );
-    rightArm.position.set(0, -0.24, 0);
-    rightArm.material = skinMat;
-    rightArm.parent = this._rightArmPivot;
-    this._meshes.push(rightArm);
+    shoulderCap.material = shirtMat;
+    shoulderCap.parent = pivot;
+    this._meshes.push(shoulderCap);
 
-    // 8. Legs with Hip Pivots (Y = 0.72m)
-    // Left Leg
-    this._leftLegPivot = new TransformNode("char_left_leg_pivot", this._scene);
-    this._leftLegPivot.position.set(-0.14, 0.72, 0);
-    this._leftLegPivot.parent = this._visualNode;
-
-    const leftLeg = MeshBuilder.CreateBox(
-      "char_left_leg",
-      { width: 0.16, height: 0.62, depth: 0.18 },
+    const sleeve = MeshBuilder.CreateCylinder(
+      `char_${sideTag}_sleeve`,
+      { height: 0.22, diameterTop: 0.15, diameterBottom: 0.14, tessellation: 8 },
       this._scene
     );
-    leftLeg.position.set(0, -0.31, 0);
-    leftLeg.material = pantsMat;
-    leftLeg.parent = this._leftLegPivot;
-    this._meshes.push(leftLeg);
+    sleeve.position.set(0, -0.10, 0);
+    sleeve.material = shirtMat;
+    sleeve.parent = pivot;
+    this._meshes.push(sleeve);
 
-    const leftShoe = MeshBuilder.CreateBox(
-      "char_left_shoe",
-      { width: 0.17, height: 0.11, depth: 0.28 },
+    const cuff = MeshBuilder.CreateCylinder(
+      `char_${sideTag}_cuff`,
+      { height: 0.03, diameter: 0.145, tessellation: 8 },
       this._scene
     );
-    leftShoe.position.set(0, -0.66, 0.05);
-    leftShoe.material = shoeMat;
-    leftShoe.parent = this._leftLegPivot;
-    this._meshes.push(leftShoe);
+    cuff.position.set(0, -0.21, 0);
+    cuff.material = trimMat;
+    cuff.parent = pivot;
+    this._meshes.push(cuff);
 
-    // Right Leg
-    this._rightLegPivot = new TransformNode("char_right_leg_pivot", this._scene);
-    this._rightLegPivot.position.set(0.14, 0.72, 0);
-    this._rightLegPivot.parent = this._visualNode;
-
-    const rightLeg = MeshBuilder.CreateBox(
-      "char_right_leg",
-      { width: 0.16, height: 0.62, depth: 0.18 },
+    const forearm = MeshBuilder.CreateCylinder(
+      `char_${sideTag}_forearm`,
+      { height: 0.30, diameterTop: 0.115, diameterBottom: 0.09, tessellation: 8 },
       this._scene
     );
-    rightLeg.position.set(0, -0.31, 0);
-    rightLeg.material = pantsMat;
-    rightLeg.parent = this._rightLegPivot;
-    this._meshes.push(rightLeg);
+    forearm.position.set(0, -0.36, 0);
+    forearm.material = skinMat;
+    forearm.parent = pivot;
+    this._meshes.push(forearm);
 
-    const rightShoe = MeshBuilder.CreateBox(
-      "char_right_shoe",
-      { width: 0.17, height: 0.11, depth: 0.28 },
+    const hand = MeshBuilder.CreateSphere(
+      `char_${sideTag}_hand`,
+      { diameter: 0.10, segments: 5 },
       this._scene
     );
-    rightShoe.position.set(0, -0.66, 0.05);
-    rightShoe.material = shoeMat;
-    rightShoe.parent = this._rightLegPivot;
-    this._meshes.push(rightShoe);
+    hand.position.set(0, -0.52, 0.01);
+    hand.material = skinMat;
+    hand.parent = pivot;
+    this._meshes.push(hand);
+
+    return pivot;
+  }
+
+  private buildLeg(
+    sideTag: string,
+    offsetX: number,
+    pantsMat: PBRMaterial,
+    shoeMat: PBRMaterial,
+    soleMat: PBRMaterial
+  ): TransformNode {
+    const pivot = new TransformNode(`char_${sideTag}_leg_pivot`, this._scene);
+    pivot.position.set(offsetX, 0.70, 0);
+    pivot.parent = this._visualNode;
+
+    const trouser = MeshBuilder.CreateCylinder(
+      `char_${sideTag}_leg`,
+      { height: 0.59, diameterTop: 0.18, diameterBottom: 0.14, tessellation: 8 },
+      this._scene
+    );
+    trouser.position.set(0, -0.295, 0);
+    trouser.material = pantsMat;
+    trouser.parent = pivot;
+    this._meshes.push(trouser);
+
+    const shoeUpper = MeshBuilder.CreateBox(
+      `char_${sideTag}_shoe`,
+      { width: 0.14, height: 0.08, depth: 0.25 },
+      this._scene
+    );
+    shoeUpper.position.set(0, -0.625, 0.045);
+    shoeUpper.material = shoeMat;
+    shoeUpper.parent = pivot;
+    this._meshes.push(shoeUpper);
+
+    const shoeSole = MeshBuilder.CreateBox(
+      `char_${sideTag}_sole`,
+      { width: 0.15, height: 0.035, depth: 0.265 },
+      this._scene
+    );
+    shoeSole.position.set(0, -0.68, 0.045);
+    shoeSole.material = soleMat;
+    shoeSole.parent = pivot;
+    this._meshes.push(shoeSole);
+
+    return pivot;
   }
 
   private createMaterial(
@@ -206,6 +316,7 @@ export class PlayerCharacter {
     mat.albedoColor = Color3.FromHexString(albedoHex);
     mat.roughness = roughness;
     mat.metallic = metallic;
+    mat.maxSimultaneousLights = 6;
     this._materials.push(mat);
     return mat;
   }
@@ -218,40 +329,40 @@ export class PlayerCharacter {
     return this._visualNode;
   }
 
+  public getShadowCasterMeshes(): readonly Mesh[] {
+    return this._meshes;
+  }
+
   public setVisible(visible: boolean): void {
     this._rootNode.setEnabled(visible);
   }
 
-  /**
-   * Updates lightweight procedural limb oscillations based on movement state and speed.
-   */
   public updateAnimation(state: PlayerMovementState, speed: number, deltaTime: number): void {
-    if (state === PlayerMovementState.WALK || state === PlayerMovementState.RUN || state === PlayerMovementState.SPRINT) {
-      // Advance walk cycle proportional to speed
+    if (
+      state === PlayerMovementState.WALK ||
+      state === PlayerMovementState.RUN ||
+      state === PlayerMovementState.SPRINT
+    ) {
       const cadence = state === PlayerMovementState.SPRINT ? 3.2 : 2.5;
       this._walkCycle += deltaTime * Math.max(1.0, speed) * cadence;
 
-      // Limb oscillation amplitude scales with speed
       const maxArmSwing = state === PlayerMovementState.SPRINT ? 0.75 : 0.50;
       const maxLegSwing = state === PlayerMovementState.SPRINT ? 0.85 : 0.60;
 
       const armSwing = Math.sin(this._walkCycle) * maxArmSwing;
       const legSwing = Math.sin(this._walkCycle) * maxLegSwing;
 
-      // Arm swings opposite to leg (contra-lateral movement)
       this._leftArmPivot.rotation.x = armSwing;
       this._rightArmPivot.rotation.x = -armSwing;
       this._leftLegPivot.rotation.x = -legSwing;
       this._rightLegPivot.rotation.x = legSwing;
     } else if (state === PlayerMovementState.JUMP || state === PlayerMovementState.FALL) {
-      // In-air jump posture: arms raised slightly, legs bent back
       const blend = Math.min(1.0, deltaTime * 10.0);
       this._leftArmPivot.rotation.x += (-0.6 - this._leftArmPivot.rotation.x) * blend;
       this._rightArmPivot.rotation.x += (-0.6 - this._rightArmPivot.rotation.x) * blend;
       this._leftLegPivot.rotation.x += (0.35 - this._leftLegPivot.rotation.x) * blend;
       this._rightLegPivot.rotation.x += (0.35 - this._rightLegPivot.rotation.x) * blend;
     } else {
-      // Idle / Land: Smoothly damp limbs back to neutral resting pose
       const blend = Math.min(1.0, deltaTime * 12.0);
       this._leftArmPivot.rotation.x += (0 - this._leftArmPivot.rotation.x) * blend;
       this._rightArmPivot.rotation.x += (0 - this._rightArmPivot.rotation.x) * blend;

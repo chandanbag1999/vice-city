@@ -125,6 +125,10 @@ export class ChunkManager {
     }
   }
 
+  public setLodDistanceScale(scale: number): void {
+    this.lodManager.setLodDistanceScale(scale);
+  }
+
   /**
    * Immediately loads the local chunk and 3x3 active neighborhood around a spawn or teleport target.
    */
@@ -331,7 +335,7 @@ export class ChunkManager {
       chunk.navRegistered = false;
     }
     this._unloadPruneCounter++;
-    if (this._unloadPruneCounter >= 10) {
+    if (this._unloadPruneCounter >= 4) {
       this._unloadPruneCounter = 0;
       if (this._scene.getEngine().name === "WebGPU") {
         // Babylon WebGPU static bind-group cache retains disposed chunk UBO IDs unless reset periodically

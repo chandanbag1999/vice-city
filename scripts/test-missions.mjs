@@ -527,9 +527,9 @@ async function runBackendSuite(fallback, cdpPort) {
       return g.missions.progression.credits;
     })()`);
 
-    await evalPhase("Playthrough 3: Neighborhood Contact + Chunk Unload Survival + F8 + Recreate", `(() => {
+    await evalPhase("Playthrough 3: Neighborhood Contact (Continuous Traversal) + Chunk Unload Survival + F8 + Recreate", `(() => {
       const g = window.__game;
-      const { assert, step, walkTo } = g.__mTest;
+      const { assert, step, walkTo, driveRoute } = g.__mTest;
 
       g.interaction.resetVehicleAndMode(true);
       g.player.setPosition(g.player.position.clone().set(5.5, 0.2, 8.0));
@@ -542,45 +542,90 @@ async function runBackendSuite(fallback, cdpPort) {
       // Wrong contact rejection check
       const wrongAccepted = g.missions.triggerContactInteraction("contact_leo");
 
-      // Drive across Eastgate first so chunk_0_0 & chunk_-1_1 unload cleanly while mission stays ACTIVE
-      g.teleportControlled(192, 0);
-      step(20);
-      const chunk00UnloadedMidMission = !g.chunkManager.chunksById.get("chunk_0_0").isResident;
-      const stateSurvivedUnload = g.missions.lifecycleState === "ACTIVE" && g.missions.currentObjective?.id === "nc_meet_evan";
+      // Walk continuously to coupe parked on street & enter vehicle (ZERO teleports!)
+      const walkedCar1 = walkTo(0.4, -13.5, 500, 2.2);
+      step(10);
+      step(2, { interactVehicle: true });
+      const entered1 = g.interaction.isDriving;
 
-      // Travel to Evan in chunk_-1_1 & interact on foot cleanly
-      g.teleportControlled(-52.0, 52.0);
-      step(25);
-      const walkedEvan = walkTo(-56.5, 56.5, 250, 2.0);
+      // Drive continuously north up Promenade Ave then west along Downtown/West Bay to Evan's corner (-56.5, 56.5)
+      const droveToEvan = driveRoute([
+        { x: 2.15, z: 10.0, radius: 4.5, maxMs: 16.0 },
+        { x: 2.15, z: 54.0, radius: 4.5, maxMs: 13.0 },
+        { x: 0.0, z: 61.85, radius: 4.2, maxMs: 7.5 },
+        { x: -16.0, z: 61.85, radius: 4.5, maxMs: 16.0 },
+        { x: -50.0, z: 61.85, radius: 3.8, maxMs: 7.0 },
+      ], 1800);
+      step(65, { brake: 1, handbrake: true });
+      step(2, { interactVehicle: true });
+      step(12);
+      const walkedEvan = walkTo(-56.5, 56.5, 300, 2.0);
       step(2, { interact: true });
       const objReturn = g.missions.currentObjective?.id;
 
-      // Return to Mira at Coastal Promenade chunk_0_0 -> contacts remounted without duplicate triggering!
-      g.teleportControlled(3.0, 9.0);
-      step(25);
-      const walkedBackMira = walkTo(7.5, 11.0, 250, 2.0);
+      // Re-enter car & drive continuously around the block West->South->East to Mira's block (chunk_0_0), exit & complete!
+      const door = g.player.position.clone();
+      g.vehicles.vehicle.getDriverDoorWorldPositionToRef(door);
+      const walkedCar2 = walkTo(door.x, door.z, 350, 1.8);
+      step(8);
+      step(2, { interactVehicle: true });
+      const entered2 = g.interaction.isDriving;
+      const droveToMira = driveRoute([
+        { x: -64.0, z: 61.85, radius: 4.5, maxMs: 8.5 },
+        { x: -66.15, z: 52.0, radius: 4.5, maxMs: 8.5 },
+        { x: -66.15, z: 4.0, radius: 4.5, maxMs: 14.0 },
+        { x: -64.0, z: -2.15, radius: 4.5, maxMs: 7.5 },
+        { x: -50.0, z: -2.15, radius: 4.5, maxMs: 16.0 },
+        { x: 0.0, z: -2.15, radius: 4.2, maxMs: 9.0 },
+        { x: 2.15, z: 7.0, radius: 3.5, maxMs: 6.0 },
+      ], 2200);
+      step(65, { brake: 1, handbrake: true });
+      step(2, { interactVehicle: true });
+      step(12);
+      const walkedBackMira = walkTo(7.5, 11.0, 300, 2.0);
       step(2, { interact: true });
       const ncCompleted = g.missions.lifecycleState === "COMPLETED" && g.missions.progression.credits === 950;
 
+      // Separate explicit chunk-unload survival stress check while Coastal Delivery is active
+      g.missions.startMission("mission_coastal_delivery");
+      g.teleportControlled(192, 0);
+      step(20);
+      const chunk00UnloadedMidMission = !g.chunkManager.chunksById.get("chunk_0_0").isResident;
+      const stateSurvivedUnload = g.missions.lifecycleState === "ACTIVE" && g.missions.currentObjective?.id === "cd_collect_parcel";
+      g.missions.cancelActiveMission();
+      g.missions.resetToAvailable();
+      g.teleportControlled(0, -10);
+      step(15);
+
       assert(
-        "Playthrough 3 Neighborhood Contact wrong-contact rejection, chunk-unload survival & +300 CR payout",
+        "Playthrough 3 Neighborhood Contact continuous traversal, wrong-contact rejection, chunk-unload survival & +300 CR",
         walkedMira &&
           !wrongAccepted &&
-          chunk00UnloadedMidMission &&
-          stateSurvivedUnload &&
+          walkedCar1 &&
+          entered1 &&
+          droveToEvan &&
           walkedEvan &&
           objReturn === "nc_return_mira" &&
+          walkedCar2 &&
+          entered2 &&
+          droveToMira &&
           walkedBackMira &&
-          ncCompleted,
+          ncCompleted &&
+          chunk00UnloadedMidMission &&
+          stateSurvivedUnload,
         {
           walkedMira,
           wrongAccepted,
-          chunk00UnloadedMidMission,
-          stateSurvivedUnload,
+          entered1,
+          droveToEvan,
           walkedEvan,
           objReturn,
+          entered2,
+          droveToMira,
           walkedBackMira,
           ncCompleted,
+          chunk00UnloadedMidMission,
+          stateSurvivedUnload,
           credits: g.missions.progression.credits,
         }
       );

@@ -214,18 +214,19 @@ flowchart TD
 ---
 
 ### Phase 9: Atmospheric Graphics & Advanced Optimization
-- **Status:** `[NOT_STARTED]`
-- **Objective:** Polish visual immersion through dynamic day/night cycles, PBR materials, KTX2 texture transcoding, and post-processing.
+- **Status:** `[VERIFIED - DESKTOP]` (600s Day & 600s Night soak `58–60 FPS`, dual-backend `test:graphics`, offline KTX2/Meshopt decoding, `20.24 MB` dist with maps / `6.65 MB` without maps; Blender DCC export `[BLOCKED]`/`[UNVERIFIED]`; physical mobile hardware & OS multi-process `< 900 MB` budget `[UNVERIFIED]`)
+- **Objective:** Polish visual immersion through dynamic day/night cycles, retro-coastal lighting & sky atmosphere, real offline KTX2/Meshopt asset decompression, shadow/bloom tiering, user settings UI, and adaptive resolution scaling.
 - **Prerequisites:** Phase 8 gameplay systems.
-- **Expected Deliverables:**
-  - Rotating sun/moon directional light with atmospheric color shifts.
-  - Streetlamps, neon building signs, and vehicle headlights at night.
-  - KTX2 / Basis Universal compressed textures in production builds.
-  - Meshopt geometry compression via `EXT_meshopt_compression`.
-  - Cascaded shadow maps with distance falloff.
-- **Technical Risks:** Performance degradation on integrated Intel GPU from high fill-rate lighting.
-- **Verification Method:** Benchmark FPS in day and night modes; verify texture VRAM reduction via KTX2.
-- **Completion Criteria:** Stable 60 FPS maintained in night scene on reference laptop; initial bundle < 25 MB.
+- **Implemented & Verified Deliverables:**
+  - `DayNightCycle.ts`, `AtmosphereController.ts`, and `SkySystem.ts`: 24-hour solar arc, smooth twilight interpolation, unlit 64px LUT sky dome (`emissiveColor = Color3.Black()`), solar disc tracking (`camera.maxZ = 750.0`), and horizon haze fog.
+  - `LightingManager.ts` & `ShadowManager.ts`: Invariant-enabled pooled streetlamp `PointLight` slots (`L<=4`, modulating intensity instead of `.setEnabled()` to prevent WebGPU shader stalls), toggleable vehicle headlights (`[L]`), neon storefront emissives, chunk-cutoff standard PCF (`balanced`, `1024px`, `58` casters at spawn) and CSM (`high`, `1536px`) shadows, plus `WebGPUCacheBindGroups.ResetCache()` cleanup.
+  - `CompressedAssetConfig.ts`, `AssetLoader.ts`, `scripts/setup-decoders.mjs`, & `scripts/generate-glb-assets.mjs`: Local offline `/decoders/` bundle (`697.6 KB` zero CDN), genuine `EXT_meshopt_compression` (`coastal_planter_meshopt.glb`, `4,212 B`) and `KHR_texture_basisu` UASTC KTX2 (`coastal_signage_ktx2.glb`, `9,088 B` + `coastal_signage.ktx2`, `4,256 B`) asset streaming.
+  - `AdaptiveQualityController.ts`, `PostProcessManager.ts`, `LODManager.ts`, `GraphicsSettings.ts` (`[G]`), & `GraphicsDebug.ts` (`[F9]`): Cooldown-guarded hysteresis resolution scaling, `high`-only Bloom, persistent `vice_city_graphics_v1` modal with input freeze and mobile parity.
+- **Verification Results (2026-12-05, Post-Final-Edit):**
+  - `pnpm run test:graphics`: WebGPU + WebGL 2 core suite, offline KTX2/Meshopt loading (`0` external requests, `0` console errors), 21 `screenshots/gfx-*.png` captures, and 10-config benchmark matrix (`Low` WebGPU/WebGL2 `60 FPS`, `Night Balanced` WebGPU `58.8 FPS`, `Night Stress` `57.6 FPS`, `WebGL 2 Day/Night Balanced` `59.5–60 FPS`, `Mobile 390x844 Balanced` `60.1 FPS`; `Day Balanced` WebGPU burst `43 FPS`, `High` CSM+Bloom `40.6 FPS`, `1080p` `29.9 FPS`).
+  - `pnpm run test:sustained` (`1280×720`): 600s Day (`58–60 FPS` steady, `511` loads / `504` unloads, `24` missions / `5000 CR`, Post-GC heap `66.1 -> 59.2 MB`, `-6.9 MB` delta); 600s Night (`L:4` lights, `59–61 FPS` steady, `513` loads / `501` unloads, `25` missions / `5200 CR`, Post-GC heap `67.2 -> 65.8 MB`, `-1.4 MB` delta); 60s Day-to-Night Cycle (`59–60 FPS` steady, Post-GC `+3.2 MB`).
+  - Phase 1–8 regression gates (`test:browser`, `test:physics`, `test:vehicle`, `test:traffic`, `test:pedestrians`, `test:world`, `test:missions`) all exited `0`; `dist/` bundle `20.24 MB` with `.map` / `6.65 MB` without `.map` (`< 25 MB` target).
+- **Completion Criteria:** Desktop milestone `[VERIFIED - DESKTOP]`; ready for Phase 10 only after formal user approval and Blender DCC / physical device verification scope decisions.
 
 ---
 

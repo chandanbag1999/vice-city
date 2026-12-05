@@ -695,6 +695,144 @@ html, body {
   display: none !important;
 }
 
+/* Task 010: Graphics Settings Modal & Graphics Debug */
+.graphics-settings-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.62);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.graphics-settings-card {
+  width: 410px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+  padding: 16px 18px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #f8fafc;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+}
+
+.graphics-settings-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #2dd4bf;
+  margin-bottom: 4px;
+}
+
+.graphics-settings-subtitle {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 12px;
+}
+
+.graphics-settings-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.graphics-setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+.graphics-setting-row select {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.graphics-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.graphics-range-val {
+  min-width: 44px;
+  text-align: right;
+  font-size: 11px;
+  color: #38bdf8;
+}
+
+.graphics-time-presets,
+.graphics-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.graphics-time-label {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-right: 4px;
+}
+
+.graphics-time-presets button,
+.graphics-settings-actions button,
+.graphics-debug-actions button {
+  padding: 5px 10px;
+  font-size: 11px;
+  font-family: inherit;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.graphics-settings-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+.graphics-settings-actions .graphics-btn-primary {
+  background: #0d9488;
+  border-color: #2dd4bf;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.graphics-debug-panel {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.graphics-debug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.graphics-debug-actions button {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
 @media (max-width: 900px), (max-height: 540px) {
   .minimap-panel {
     top: 10px;

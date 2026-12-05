@@ -1,8 +1,8 @@
 # System Design Specifications — Vice-City Game Systems
 
 > **Document Type:** Detailed System Design  
-> **Status:** `[VERIFIED]` for Phase 1–4 subsystems (desktop/simulated touch); `[PROPOSED]` for subsequent phases  
-> **Target Subsystems:** Locomotion, Physics, Camera, Vehicles, Traffic, NPC AI, Streaming, Audio, UI  
+> **Status:** `[VERIFIED - DESKTOP]` for Phase 1–9 subsystems (desktop WebGPU/WebGL 2 & emulated touch)  
+> **Target Subsystems:** Locomotion, Physics, Camera, Vehicles, Traffic, NPC AI, Streaming, Missions, Atmospheric Graphics, Persistence, UI, Audio  
 > **Last Verified Date:** 2026-12-05  
 
 ---
@@ -214,29 +214,28 @@ stateDiagram-v2
 
 ---
 
-## 8. Environmental, Lighting & Day-Night System (`SYS-ENV`)
+## 8. Environmental, Lighting & Day-Night System (`SYS-ENV`) `[VERIFIED - DESKTOP]`
 
 ### 8.1 Responsibility
-Drives atmospheric immersion: procedural skybox, directional sunlight rotation, ambient color grading, streetlights activation, and fog density.
+Drives atmospheric immersion across the open-world city: directional 24-hour solar arc, retro-coastal procedural sky dome gradients, distance haze blending, dynamic shadow management, local streetlamp lighting pools, vehicle headlights, optional post-processing bloom, adaptive hardware resolution scaling, and offline KTX2/Meshopt asset decompression (`src/rendering/`, `src/assets/CompressedAssetConfig.ts`, `src/ui/GraphicsSettings.ts`).
 
-### 8.2 Lighting Topology
-- **Primary Directional Light:** Simulates the Sun and Moon. Rotates 360° over a configurable day length (e.g., 20 minutes real-time).
-- **Cascaded Shadow Map (CSM):** Active only on desktop high-performance tier; disabled or clamped to 1 cascade on mobile.
-- **Hemispheric Ambient Light:** Soft sky/ground ambient fill with colors shifting from warm sunrise amber to midday blue to deep indigo night.
-- **Fog:** Coastal linear fog (`Scene.FOGMODE_LINEAR`, `fogStart = 135m`, `fogEnd = 245m`, matching sky/horizon palette `(0.62, 0.76, 0.92)`) configured in `src/rendering/DistanceFog.ts` to blend distant `LOD 2` chunk silhouettes smoothly into the horizon without heavy post-process passes (`camera.maxZ = 320m`).
+### 8.2 Implemented Lighting, Atmosphere & Optimization Topology (`src/rendering/`)
+- **Day-Night Cycle (`DayNightCycle.ts`):** Advances a configurable 24h clock (`dayDurationSeconds = 1440s`, initial `10.5h` late-morning coastal sun) with continuous `nightFactor`, smoothstep twilight weights, and instant deterministic debug/preset jumps (`Morning 06:30`, `Midday 12:30`, `Sunset 18:15`, `Midnight 00:00`).
+- **Procedural Sky Dome & Fog (`SkySystem.ts`, `AtmosphereController.ts`):** Renders a `280m`-diameter unlit sphere (`emissiveColor = Color3.Black()` + zero-allocation `RawTexture` vertical lookup gradient updated only when `|ΔtimeHours| >= 0.02h` or lighting changes) plus solar disc tracking (`camera.maxZ = 750.0`), paired with linear horizon haze (`Scene.FOGMODE_LINEAR`, `fogStart`/`fogEnd` interpolated by time-of-day & `nightFactor`).
+- **Invariant Local Light Pool (`LightingManager.ts`):** Pre-allocates up to 4 pooled `PointLight` instances (`localLightRadiusMeters = 68`) bound to the nearest resident streetlamps plus a toggleable player vehicle `SpotLight` (`[L]` / headlights UI). Active pool slots remain `setEnabled(true)` whenever `maxLocalLights > 0` (modulating `intensity = 0` instead of toggling `.setEnabled()`) to prevent mid-game WebGPU PBR shader recompilation hitches at night.
+- **Scoped Shadow Pipeline (`ShadowManager.ts`):** Supports `off` (`low`), `1024×1024` standard PCF `ShadowGenerator` (`balanced`, chunk caster cutoff `shadowDistance + 4m = 56m`, `58` casters at spawn), and `1536×1536` `CascadedShadowGenerator` (`high`, `shadowDistance = 78m`). Disposing/rebuilding shadows clears Babylon `WebGPUCacheBindGroups` safely.
+- **Post-Processing & Adaptive Scaling (`PostProcessManager.ts`, `AdaptiveQualityController.ts`):** Enables optional HDR Bloom only on `high`, drives hardware scaling (`1 / renderScale`) with a `4.0s` boot grace period, `8.0s` cooldown, hysteresis step-downs (`1.00 -> 0.85 -> 0.72 -> 0.65`) vs sustained recovery upgrades, and throttled `LODManager.ts` distance-factor updates (`lodScale`).
 
 ---
 
-## 9. Save & Persistence System (`SYS-SAV`)
+## 9. Save & Persistence System (`SYS-SAV`) `[VERIFIED - DESKTOP]`
 
 ### 9.1 Responsibility
-Persists user game progress, unlocked vehicles, player coordinates, and configuration settings across browser refreshes without server dependencies.
+Persists user mission progression and graphics configuration locally across sessions via `localStorage` without server dependencies or PII.
 
-### 9.2 Storage Backend
-- **IndexedDB via simple KV wrapper / LocalStorage:**
-  - `vice_city_settings`: Audio volumes, graphics quality tier, keybindings.
-  - `vice_city_savegame`: Player position, vehicle stats, completed mission IDs, timestamp.
-- JSON serialization with schema versioning (`version: 1`) to facilitate forward migration.
+### 9.2 Storage Keys
+- **`vice_city_progression_v1`:** Credits, completed mission IDs, per-mission completion counts, and bounded `runToken` payout deduplication cache (`src/progression/ProgressionState.ts`).
+- **`vice_city_graphics_v1`:** Quality preset (`auto | low | balanced | high`), `renderScale`, `shadows` (`off | standard | cascaded`), `bloomEnabled`, `localLightsEnabled`, `lodScale`, and `dayNightCycleEnabled` with graceful fallback to `balanced` defaults on corrupted JSON (`src/rendering/GraphicsQuality.ts`, `src/ui/GraphicsSettings.ts`).
 
 ---
 

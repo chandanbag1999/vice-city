@@ -146,13 +146,12 @@ graph TD
 
 ---
 
-### 2.8 glTF 2.0 / GLB Format with KTX2 & Meshopt
-- **Purpose:** Runtime 3D asset delivery container.
-- **Selection Rationale:** "The JPEG of 3D"; native web format supported directly by Babylon.js with zero runtime conversion needed.
-- **Key Extensions:**
-  - `KHR_texture_basisu`: GPU-compressed KTX2 textures (ETC1S/UASTC) decoded directly to GPU VRAM formats (BC7, ASTC, ETC2).
-  - `EXT_meshopt_compression`: High-ratio geometry compression for vertex/index buffers.
-- **License:** Open Khronos Standard.
+### 2.8 glTF 2.0 / GLB Format with Offline KTX2 & Meshopt Decoders
+- **Purpose:** Runtime 3D asset delivery container with geometry & GPU texture compression.
+- **Selection Rationale:** "The JPEG of 3D"; native web format supported directly by `@babylonjs/loaders` 9.35.0 (`EXT_meshopt_compression` & `KHR_texture_basisu`).
+- **Offline Bundle (`public/decoders/`, `697.6 KB` total):** `babylon.ktx2Decoder.js` (IIFE via `rolldown`), `meshopt_decoder.js` (`meshoptimizer@1.3.0`), `msc_basis_transcoder.js/wasm`, `uastc_*.wasm`, and `zstddec.wasm`, configured locally in `src/assets/CompressedAssetConfig.ts` with zero remote CDN fetches (`dist/` total `20.24 MB` with sourcemaps / `6.65 MB` without sourcemaps).
+- **Verified Assets:** `coastal_kiosk.glb` (`7,560 B`), `coastal_planter_meshopt.glb` (`4,212 B`, Meshopt), `coastal_signage.ktx2` (`4,256 B`, UASTC 4×4), and `coastal_signage_ktx2.glb` (`9,088 B`, embedded KTX2). Note: Blender CLI DCC authoring remains `[BLOCKED]`/`[UNVERIFIED]`.
+- **License:** Open Khronos Standard / MIT (`meshoptimizer`).
 - **Official Specification:** [Khronos glTF 2.0 Specification](https://www.khronos.org/gltf/)
 
 ---
@@ -180,5 +179,7 @@ graph TD
 | **BM-004** | **WebGL 2** + Havok `1.3.14` | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 7.75 GB RAM, Win11) | 762 × 428 | 1.00 | **60 FPS** | **60 FPS** | 76 | N/A | `[VERIFIED]` | Phase 4 WebGL 2 fallback; Havok step 0.20–0.40 ms; JS Heap 24.8–27.5 MB. |
 | **BM-007** | **WebGPU** Open-World (`test:world`) | Headless Chrome CDP | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **60 FPS** | **60.6 FPS** | 157 | N/A | `[VERIFIED]` | Phase 7 `9` active / `6` cached chunks (`LOD 5/6/4`, `53,094` tris, `2.95 MB` geo); `16.51 ms` avg (`20.2 ms` p95); `0.30 ms` Havok; `52.4 MB` JS heap. |
 | **BM-008** | **WebGL 2** Open-World (`test:world`) | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **60 FPS** | **60.6 FPS** | 157 | N/A | `[VERIFIED]` | Phase 7 fallback parity (`16.50 ms` avg, `19.0 ms` p95, `0.40 ms` Havok, `89.6 MB` JS heap); 600s soak held `60 FPS` (`58.6 -> 60.5 MB` heap, `393 loads / 378 unloads`). |
+| **BM-009** | **WebGPU** Atmosphere & Graphics (`test:graphics` / `test:sustained`) | Headless Chrome CDP | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **58–60 FPS** | **57.6–60 FPS** (`Day` 43 / `High` 40.6 burst) | ~192–270 | N/A | `[VERIFIED]` | Phase 9 `Low` `60 FPS` (`0.85x`), `Night Balanced` `58.8 FPS`, `Night Stress` `57.6 FPS`; 600s `Day` (`58–60 FPS`, Post-GC `66.1 -> 59.2 MB` `-6.9 MB`) & 600s `Night` (`59–61 FPS`, `L:4`, Post-GC `67.2 -> 65.8 MB` `-1.4 MB`). |
+| **BM-010** | **WebGL 2** Atmosphere & Graphics (`test:graphics`) | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **60 FPS** | **59.5–60.1 FPS** | ~241 | N/A | `[VERIFIED]` | Phase 9 `Day Low` `60.1 FPS`, `Day Balanced` `59.5 FPS`, `Night Balanced` `60 FPS` (`L:3` local lights, offline KTX2/Meshopt `0` external reqs). |
 | **BM-005** | WebGPU / WebGL 2 | Safari (iOS 17+) | iPhone 11 / A13 Bionic | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |
 | **BM-006** | WebGPU / WebGL 2 | Chrome (Android 12+) | Mid-tier Snapdragon / Dimensity | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |

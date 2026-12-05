@@ -104,7 +104,8 @@ async function bootstrap(): Promise<void> {
 
     const current = city;
     const stepSimulation = (dt: number): void => {
-      const inputState = current.dialoguePanel.isOpen
+      const modalOpen = current.dialoguePanel.isOpen || current.graphicsSettings.isOpen;
+      const inputState = modalOpen
         ? DIALOGUE_IDLE_INPUT
         : (current.input.getState() as Parameters<typeof current.interaction.stepSubstep>[1]);
       current.interaction.stepSubstep(dt, inputState as Parameters<typeof current.interaction.stepSubstep>[1]);
@@ -144,14 +145,14 @@ async function bootstrap(): Promise<void> {
       if (!engine || suspended || disposed) return;
       const dt = engine.getDeltaTime() / 1000;
 
-      // 1. Sample normalized input & latch discrete edge actions (frozen while dialogue modal is open)
-      const dialogueOpen = current.dialoguePanel.isOpen;
-      if (dialogueOpen) {
+      // 1. Sample normalized input & latch discrete edge actions (frozen while modal is open)
+      const modalOpen = current.dialoguePanel.isOpen || current.graphicsSettings.isOpen;
+      if (modalOpen) {
         current.input.reset();
       } else {
         current.input.update(Math.min(dt, 0.1));
       }
-      const inputState = dialogueOpen ? DIALOGUE_IDLE_INPUT : current.input.getState();
+      const inputState = modalOpen ? DIALOGUE_IDLE_INPUT : current.input.getState();
       current.interaction.captureFrameInput(inputState);
       current.missions.interactions.captureFrameInput(inputState);
 
@@ -166,8 +167,9 @@ async function bootstrap(): Promise<void> {
       // 3. Advance single-owner fixed 60 Hz simulation (Player/Vehicle, Ambient AI, Missions, Havok step)
       current.physics.advance(dt, stepSimulation);
 
-      // 4. Synchronize visual transforms, active camera rig, mission HUD, minimap & compass
+      // 4. Synchronize visual transforms, active camera rig, day/night atmosphere, and mission HUD
       current.interaction.updateVisualsAndCamera(dt, inputState);
+      current.updateGraphicsFrame(dt, suspended);
       current.updateMissionPresentation();
 
       // 5. Update throttled telemetry metrics without allocations
@@ -218,6 +220,17 @@ async function bootstrap(): Promise<void> {
       } else {
         telemetry?.updateStreaming("Legacy District", "N/A", "Fixed District", wasmMb);
       }
+
+      const gm = current.graphics.metrics;
+      const texEstKb = current.resources.materials.getEstimatedTextureMemoryBytes() / 1024;
+      telemetry?.updateGraphics(
+        `${gm.effectivePreset.toUpperCase()} (${gm.formattedTime} ${gm.phase})`,
+        `${Math.round(gm.renderScale * 100)}%`,
+        `P:${gm.activeLocalLights} H:${gm.headlightsActive ? "ON" : "OFF"}`,
+        `${gm.shadowsMode}${gm.cascadedActive ? "(CSM)" : ""} ${gm.shadowCasters}c`,
+        `${texEstKb.toFixed(0)} KB`,
+        current.missions.metrics.stepMs
+      );
 
       current.scene.render();
     });

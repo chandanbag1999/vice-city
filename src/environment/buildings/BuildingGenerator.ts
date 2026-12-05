@@ -42,9 +42,11 @@ export class BuildingGenerator {
     const facadeMeshes: Mesh[] = [];
     const trimMeshes: Mesh[] = [];
     const glassMeshes: Mesh[] = [];
+    const storefrontGlassMeshes: Mesh[] = [];
     const roofMeshes: Mesh[] = [];
     const darkMetalMeshes: Mesh[] = [];
     const awningMeshes: Mesh[] = [];
+    const neonMeshes: Mesh[] = [];
 
     const totalHeight = config.stories * config.floorHeight;
     const halfWidth = config.width / 2;
@@ -83,7 +85,7 @@ export class BuildingGenerator {
         this._scene
       );
       window1.position.set(-displayWidth / 2 - 0.8, 1.8, -halfDepth - 0.1);
-      glassMeshes.push(window1);
+      storefrontGlassMeshes.push(window1);
 
       const window2 = MeshBuilder.CreatePlane(
         `shop_win2_${config.id}`,
@@ -91,7 +93,7 @@ export class BuildingGenerator {
         this._scene
       );
       window2.position.set(displayWidth / 2 + 0.8, 1.8, -halfDepth - 0.1);
-      glassMeshes.push(window2);
+      storefrontGlassMeshes.push(window2);
 
       // Recessed Central Shop Entrance Door
       const entranceDoor = MeshBuilder.CreatePlane(
@@ -100,9 +102,9 @@ export class BuildingGenerator {
         this._scene
       );
       entranceDoor.position.set(0, 1.8, -halfDepth - 0.1);
-      glassMeshes.push(entranceDoor);
+      storefrontGlassMeshes.push(entranceDoor);
 
-      // Signboard / Fascia beam above shopfront
+      // Signboard / Fascia beam above shopfront + Retro Neon Marquee Tube Accent
       const fascia = MeshBuilder.CreateBox(
         `fascia_${config.id}`,
         { width: config.width - 0.2, height: 0.6, depth: 0.25 },
@@ -110,6 +112,30 @@ export class BuildingGenerator {
       );
       fascia.position.set(0, config.floorHeight - 0.2, -halfDepth - 0.12);
       trimMeshes.push(fascia);
+
+      const neonBar = MeshBuilder.CreateBox(
+        `neon_bar_${config.id}`,
+        { width: Math.max(2.4, config.width - 1.6), height: 0.14, depth: 0.08 },
+        this._scene
+      );
+      neonBar.position.set(0, config.floorHeight - 0.12, -halfDepth - 0.27);
+      neonMeshes.push(neonBar);
+
+      const neonSideL = MeshBuilder.CreateBox(
+        `neon_sl_${config.id}`,
+        { width: 0.10, height: 1.35, depth: 0.08 },
+        this._scene
+      );
+      neonSideL.position.set(-halfWidth + 0.35, 2.2, -halfDepth - 0.14);
+      neonMeshes.push(neonSideL);
+
+      const neonSideR = MeshBuilder.CreateBox(
+        `neon_sr_${config.id}`,
+        { width: 0.10, height: 1.35, depth: 0.08 },
+        this._scene
+      );
+      neonSideR.position.set(halfWidth - 0.35, 2.2, -halfDepth - 0.14);
+      neonMeshes.push(neonSideR);
 
       // Optional colorful fabric awning
       if (config.hasAwning) {
@@ -251,6 +277,31 @@ export class BuildingGenerator {
     coping.position.set(0, totalHeight + parapetHeight + 0.06, 0);
     trimMeshes.push(coping);
 
+    // Art Deco stepped central facade crown & vertical coastal fins (-Z street face)
+    const decoCrownCenter = MeshBuilder.CreateBox(
+      `deco_crown_${config.id}`,
+      { width: Math.min(4.6, config.width * 0.38), height: 1.15, depth: 0.34 },
+      this._scene
+    );
+    decoCrownCenter.position.set(0, totalHeight + parapetHeight + 0.55, -halfDepth + 0.18);
+    trimMeshes.push(decoCrownCenter);
+
+    const decoFinL = MeshBuilder.CreateBox(
+      `deco_fin_l_${config.id}`,
+      { width: 0.26, height: totalHeight + 0.4, depth: 0.22 },
+      this._scene
+    );
+    decoFinL.position.set(-halfWidth + 0.22, totalHeight * 0.5 + 0.2, -halfDepth - 0.06);
+    trimMeshes.push(decoFinL);
+
+    const decoFinR = MeshBuilder.CreateBox(
+      `deco_fin_r_${config.id}`,
+      { width: 0.26, height: totalHeight + 0.4, depth: 0.22 },
+      this._scene
+    );
+    decoFinR.position.set(halfWidth - 0.22, totalHeight * 0.5 + 0.2, -halfDepth - 0.06);
+    trimMeshes.push(decoFinR);
+
     // --- 5. Rooftop Infrastructure (Water towers, HVAC, Elevator Penthouses) ---
     if (config.rooftopStyle === "water-tower") {
       this.buildWaterTower(config, totalHeight, trimMeshes, darkMetalMeshes);
@@ -265,13 +316,25 @@ export class BuildingGenerator {
     }
 
     // --- 6. Batch & Merge Meshes per Material for Maximum GPU Performance ---
-    this.mergeMeshList(facadeMeshes, `bld_${config.id}_facade`, this._materials.get(config.facadeMaterialKey), buildingRoot);
+    const facadeMat = this._materials.get(config.facadeMaterialKey);
+    const facadeMerged = this.mergeMeshList(facadeMeshes, `bld_${config.id}_facade`, facadeMat, buildingRoot);
+    if (facadeMerged) facadeMerged.receiveShadows = true;
     this.mergeMeshList(trimMeshes, `bld_${config.id}_trim`, this._materials.get(config.trimMaterialKey), buildingRoot);
     this.mergeMeshList(glassMeshes, `bld_${config.id}_glass`, this._materials.get("glass"), buildingRoot);
+    if (storefrontGlassMeshes.length > 0) {
+      this.mergeMeshList(storefrontGlassMeshes, `bld_${config.id}_shopglass`, this._materials.get("glassStorefront"), buildingRoot);
+    }
     this.mergeMeshList(roofMeshes, `bld_${config.id}_roof`, this._materials.get("roofTar"), buildingRoot);
     this.mergeMeshList(darkMetalMeshes, `bld_${config.id}_metal`, this._materials.get("metalDark"), buildingRoot);
     if (awningMeshes.length > 0) {
       this.mergeMeshList(awningMeshes, `bld_${config.id}_awning`, this._materials.get("awningCoral"), buildingRoot);
+    }
+    if (neonMeshes.length > 0) {
+      const neonKeys = ["neonCyan", "neonMagenta", "neonAmber"] as const;
+      let h = 0;
+      for (let i = 0; i < config.id.length; i++) h = (h * 31 + config.id.charCodeAt(i)) | 0;
+      const neonKey = neonKeys[Math.abs(h) % neonKeys.length]!;
+      this.mergeMeshList(neonMeshes, `bld_${config.id}_neon`, this._materials.get(neonKey), buildingRoot);
     }
 
     return buildingRoot;
@@ -383,22 +446,26 @@ export class BuildingGenerator {
     mergedName: string,
     material: Material | null,
     parentRoot: TransformNode
-  ): void {
-    if (meshes.length === 0) return;
+  ): Mesh | null {
+    if (meshes.length === 0) return null;
 
     if (meshes.length === 1) {
       const single = meshes[0]!;
       single.name = mergedName;
       single.material = material;
+      single.receiveShadows = true;
       single.parent = parentRoot;
-      return;
+      return single;
     }
 
     const merged = Mesh.MergeMeshes(meshes, true, true, undefined, false, false);
     if (merged) {
       merged.name = mergedName;
       merged.material = material;
+      merged.receiveShadows = true;
       merged.parent = parentRoot;
+      return merged;
     }
+    return null;
   }
 }

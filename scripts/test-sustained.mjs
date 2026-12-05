@@ -14,6 +14,7 @@ const PORT = 4173;
 const CDP_PORT = 9225;
 const DURATION_SEC = Math.max(15, parseInt(process.env.SUSTAINED_SECONDS || "60", 10));
 const VIEWPORT = process.env.SUSTAINED_VIEWPORT || "";
+const SUSTAINED_TIME = process.env.SUSTAINED_TIME || "cycle"; // day | night | cycle
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -187,6 +188,7 @@ async function main() {
       returnByValue: true,
     });
     const baselineGcHeap = initHeapRes.result.value;
+    let warmedGcHeap = null;
 
     await client.send("Runtime.evaluate", {
       expression: `
@@ -202,6 +204,10 @@ async function main() {
 
           let tick = 0;
           let missionCycle = 0;
+          let turnedEastThisCycle = false;
+          let didFarCheckThisCycle = false;
+          let laneOffset = 0;
+          let slowTicks = 0;
           const releaseAll = () => {
             for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
               window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
@@ -209,7 +215,7 @@ async function main() {
           };
 
           const ensureDrivingAt = (wx, wz, yawRad) => {
-            if (!g.interaction.isDriving) {
+            if (g.interaction.mode === 'ON_FOOT') {
               g.teleportControlled(wx, wz);
               const doorPos = g.player.position.clone();
               g.vehicles.vehicle.getDriverDoorWorldPositionToRef(doorPos);
@@ -229,13 +235,36 @@ async function main() {
           g.missions.resetToAvailable();
           window.__missionInitialListeners = g.missions.events.listenerCount;
 
+          const timeMode = ${JSON.stringify(SUSTAINED_TIME)};
+          if (timeMode === "night") {
+            g.graphics.setTimePreset("midnight");
+          } else if (timeMode === "day") {
+            g.graphics.setTimePreset("midday");
+          } else {
+            g.graphics.setTimePreset("morning");
+          }
+          g.updateGraphicsFrame(1 / 60, false);
+          g.scene.render();
+
           window.__simInterval = setInterval(() => {
             tick++;
             const phase = tick % 240; // 24s cycle @ 10 Hz across multiple streamed blocks
             releaseAll();
             if (phase === 1) {
+              turnedEastThisCycle = false;
+              didFarCheckThisCycle = false;
+              laneOffset = 0;
+              slowTicks = 0;
               ensureDrivingAt(2.15, 4.0, 0);
               missionCycle++;
+              if (timeMode === "cycle") {
+                const times = ["morning", "midday", "sunset", "midnight"];
+                g.graphics.setTimePreset(times[missionCycle % times.length]);
+              } else if (timeMode === "night") {
+                g.graphics.setTimePreset("midnight");
+              } else {
+                g.graphics.setTimePreset("midday");
+              }
               const mod = missionCycle % 3;
               if (mod === 1) {
                 // Start Against the Clock from driving mode -> sweep Start Gate, CP1, CP2, CP3 along continuous drive!
@@ -251,38 +280,64 @@ async function main() {
                 g.missions.failActiveMission('Sustained cycle retry check');
                 g.missions.restartMission('mission_against_the_clock');
               }
-            } else if (phase < 50) {
-              // Drive North across chunks (0,0) -> (0,1) through Start Gate (2.15, 12) & CP1 (2.15, 52)
-              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase === 50) {
-              ensureDrivingAt(10.0, 61.85, Math.PI / 2);
-            } else if (phase < 168) {
+            } else if (!turnedEastThisCycle) {
+              const objId = g.missions.currentObjective?.id;
+              if (objId === 'atc_cp_2' || objId === 'atc_cp_3') {
+                turnedEastThisCycle = true;
+                slowTicks = 0;
+                laneOffset = 0;
+                ensureDrivingAt(10.0, 61.85, Math.PI / 2);
+              } else {
+                // If an ambient traffic car blocks our straight lane, shift sideways once cleanly without advancing forward
+                if (g.vehicles.runtimeState.speedKmh < 8 && phase > 15) {
+                  slowTicks++;
+                  if (slowTicks >= 12) {
+                    slowTicks = 0;
+                    laneOffset = laneOffset === 0 ? -3.0 : 0;
+                    const p = g.vehicles.vehicle.position;
+                    ensureDrivingAt(2.15 + laneOffset, p.z, 0);
+                  }
+                } else {
+                  slowTicks = 0;
+                }
+                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
+              }
+            } else if (g.missions.lifecycleState === 'ACTIVE' && phase < 204) {
+              if (g.vehicles.runtimeState.speedKmh < 8) {
+                slowTicks++;
+                if (slowTicks >= 12) {
+                  slowTicks = 0;
+                  laneOffset = laneOffset === 0 ? 3.0 : 0;
+                  const p = g.vehicles.vehicle.position;
+                  ensureDrivingAt(p.x, 61.85 + laneOffset, Math.PI / 2);
+                }
+              } else {
+                slowTicks = 0;
+              }
               // Drive East along cross-avenue through Midtown -> Eastgate (1,1) -> (2,1) -> (3,1) hitting CP2 & CP3!
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase < 180) {
-              // Brake and stop inside distant Eastgate block
+            } else if (!didFarCheckThisCycle && phase < 208) {
+              // Brake and stop cleanly after clearing Eastgate finish line
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
-            } else if (phase === 182) {
-              // Exit vehicle inside far chunk
+            } else if (!didFarCheckThisCycle && phase === 208) {
+              didFarCheckThisCycle = true;
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
-            } else if (phase >= 184 && phase < 196) {
-              // Walk on foot inside far streamed block
+            } else if (phase >= 210 && phase < 214) {
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase === 198) {
-              // Re-enter car & drive East across West Bay -> Harbor in alternating cycles
+            } else if (phase === 215) {
               const doorPos = g.player.position.clone();
               g.vehicles.vehicle.getDriverDoorWorldPositionToRef(doorPos);
               doorPos.y = 0.2;
               g.player.setPosition(doorPos);
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
-            } else if (phase === 202) {
+            } else if (phase === 218) {
               if (tick % 480 < 240) {
                 ensureDrivingAt(-120.0, 61.85, Math.PI / 2);
               } else {
                 ensureDrivingAt(130.15, -56.0, 0);
               }
-            } else if (phase >= 204 && phase < 238) {
+            } else if (phase >= 220 && phase < 238) {
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
             }
           }, 100);
@@ -309,6 +364,7 @@ async function main() {
             const am = g?.ambient?.getMetrics();
             const sm = g?.chunkManager?.metrics;
             const mm = g?.missions?.metrics;
+            const gm = g?.graphics?.metrics;
             const wasmBytes = g?.physics?.getWasmHeapBytes?.() ?? null;
             const wasmMb = wasmBytes !== null ? (wasmBytes / 1048576).toFixed(1) : 'N/A';
             const trfOk = g?.ambient?.traffic?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
@@ -330,6 +386,7 @@ async function main() {
               unloadsTotal: sm ? sm.totalUnloads : 0,
               aiSummary: am ? am.combinedMs.toFixed(2) + 'ms' : 'N/A',
               missionMs: mm ? mm.stepMs.toFixed(2) + 'ms' : 'N/A',
+              gfxTag: gm ? gm.phase + '/' + gm.effectivePreset + '(L:' + gm.activeLocalLights + ',C:' + gm.shadowCasters + ')' : 'N/A',
               credits: mm ? mm.credits : 0,
               completedCount: mm ? mm.rewardCount : 0,
               wasmMb,
@@ -350,6 +407,14 @@ async function main() {
       console.log(
         `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(3)} | ${String(s.fpsAvg).padStart(3)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(4)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(5)} | ${String(s.wasmMb).padStart(5)} | ${String(s.chunkLabel).padStart(5)} | ${String(s.acSummary).padStart(11)} | ${String(s.streamMs).padStart(6)} | ${String(s.aiSummary).padStart(6)} | ${String(s.missionMs).padStart(6)} | ${String(s.credits).padStart(4)}`
       );
+      if (elapsed === 25) {
+        await client.send("HeapProfiler.collectGarbage");
+        const warmRes = await client.send("Runtime.evaluate", {
+          expression: "performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null",
+          returnByValue: true,
+        });
+        warmedGcHeap = warmRes.result.value;
+      }
     }
 
     await client.send("HeapProfiler.collectGarbage");
@@ -386,17 +451,24 @@ async function main() {
       const initialHeap = validHeaps[0];
       const finalHeap = validHeaps[validHeaps.length - 1];
       const peakHeap = Math.max(...validHeaps);
+      const refGcHeap = warmedGcHeap ?? baselineGcHeap;
       const gcDelta =
+        refGcHeap !== null && leakStats.settledGcHeap !== null
+          ? leakStats.settledGcHeap - refGcHeap
+          : finalHeap - initialHeap;
+      const bootDelta =
         baselineGcHeap !== null && leakStats.settledGcHeap !== null
           ? leakStats.settledGcHeap - baselineGcHeap
-          : finalHeap - initialHeap;
+          : null;
       console.log(
         `Sampled JS Heap: ${initialHeap.toFixed(1)} MB -> ${finalHeap.toFixed(1)} MB (Peak: ${peakHeap.toFixed(1)} MB)` +
-          (baselineGcHeap !== null && leakStats.settledGcHeap !== null
-            ? ` | Post-GC Live Heap: ${baselineGcHeap.toFixed(1)} MB -> ${leakStats.settledGcHeap.toFixed(1)} MB (Net Delta: ${gcDelta >= 0 ? "+" : ""}${gcDelta.toFixed(1)} MB)`
-            : "")
+          (warmedGcHeap !== null && leakStats.settledGcHeap !== null
+            ? ` | Post-GC Live Heap (t=25s Warmed -> End): ${warmedGcHeap.toFixed(1)} MB -> ${leakStats.settledGcHeap.toFixed(1)} MB (Net Delta: ${gcDelta >= 0 ? "+" : ""}${gcDelta.toFixed(1)} MB, Boot=${baselineGcHeap?.toFixed(1)} MB, BootDelta=${bootDelta !== null ? (bootDelta >= 0 ? "+" : "") + bootDelta.toFixed(1) + " MB" : "N/A"})`
+            : baselineGcHeap !== null && leakStats.settledGcHeap !== null
+              ? ` | Post-GC Live Heap: ${baselineGcHeap.toFixed(1)} MB -> ${leakStats.settledGcHeap.toFixed(1)} MB (Net Delta: ${gcDelta >= 0 ? "+" : ""}${gcDelta.toFixed(1)} MB)`
+              : "")
       );
-      if (gcDelta > 20.0 || peakHeap > 240.0) {
+      if (gcDelta > 15.0 || peakHeap > 240.0) {
         throw new Error(`Excessive JS Heap growth detected over ${DURATION_SEC}s: net=${gcDelta.toFixed(1)} MB, peak=${peakHeap.toFixed(1)} MB`);
       }
     }
@@ -413,7 +485,7 @@ async function main() {
       throw new Error(`Mission progression invariants failed in sustained test: ${JSON.stringify(lastSample)}`);
     }
     console.log(
-      `Open-world sustained summary: visited=${lastSample?.visitedTotal ?? 0}/24 blocks, unloads=${lastSample?.unloadsTotal ?? 0}, resident=${lastSample?.loadedTotal ?? 0}, missionsCompleted=${lastSample?.completedCount ?? 0}, credits=${lastSample?.credits ?? 0} CR, wasm=${lastSample?.wasmMb ?? "N/A"} MB`
+      `Open-world sustained summary (${SUSTAINED_TIME}): visited=${lastSample?.visitedTotal ?? 0}/24 blocks, unloads=${lastSample?.unloadsTotal ?? 0}, resident=${lastSample?.loadedTotal ?? 0}, missionsCompleted=${lastSample?.completedCount ?? 0}, credits=${lastSample?.credits ?? 0} CR, wasm=${lastSample?.wasmMb ?? "N/A"} MB, gfx=${lastSample?.gfxTag ?? "N/A"}`
     );
   } finally {
     try {

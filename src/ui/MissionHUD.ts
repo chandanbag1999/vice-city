@@ -4,6 +4,7 @@ export interface MissionHUDCallbacks {
   onCancelMission(): void;
   onRestartMission(): void;
   onToggleDevPanels?(): boolean;
+  onOpenGraphicsSettings?(): void;
 }
 
 /**
@@ -24,6 +25,7 @@ export class MissionHUD {
   private readonly _cancelBtn: HTMLButtonElement;
   private readonly _retryBtn: HTMLButtonElement;
   private readonly _devToggleBtn: HTMLButtonElement;
+  private readonly _gfxSettingsBtn: HTMLButtonElement;
   private readonly _bannerEl: HTMLElement;
 
   private _lastTitle = "";
@@ -102,7 +104,15 @@ export class MissionHUD {
       }
     };
 
-    this._actionsEl.append(this._cancelBtn, this._retryBtn, this._devToggleBtn);
+    this._gfxSettingsBtn = document.createElement("button");
+    this._gfxSettingsBtn.type = "button";
+    this._gfxSettingsBtn.id = "hudGraphicsBtn";
+    this._gfxSettingsBtn.textContent = "Graphics [G]";
+    this._gfxSettingsBtn.onclick = () => {
+      this.callbacks.onOpenGraphicsSettings?.();
+    };
+
+    this._actionsEl.append(this._cancelBtn, this._retryBtn, this._devToggleBtn, this._gfxSettingsBtn);
     this._panelEl.append(this._headerEl, this._objEl, this._metaRowEl, this._actionsEl);
 
     this._bannerEl = document.createElement("div");

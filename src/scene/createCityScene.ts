@@ -4,10 +4,7 @@ import { DynamicPropFactory } from "../physics/DynamicPropFactory";
 import { CameraProbe } from "../physics/CameraProbe";
 import { Scene } from "@babylonjs/core/scene";
 import { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
-import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
-import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { EnvironmentManager } from "../environment/EnvironmentManager";
 import { InputService } from "../input/InputService";
 import { PlayerCharacter } from "../player/PlayerCharacter";
@@ -25,6 +22,10 @@ import { ChunkManager } from "../world/ChunkManager";
 import { WorldNavigation } from "../world/WorldNavigation";
 import { DEFAULT_WORLD_CONFIG } from "../world/WorldConfig";
 import { WorldDebug } from "../ui/WorldDebug";
+import { DistanceFog } from "../rendering/DistanceFog";
+import { GraphicsManager } from "../rendering/GraphicsManager";
+import { GraphicsSettings } from "../ui/GraphicsSettings";
+import { GraphicsDebug } from "../ui/GraphicsDebug";
 import { MissionManager } from "../missions/MissionManager";
 import { MissionHUD } from "../ui/MissionHUD";
 import { ObjectiveCompass } from "../ui/ObjectiveCompass";
@@ -60,7 +61,11 @@ export interface CitySceneResult {
   minimap: Minimap;
   dialoguePanel: DialoguePanel;
   missionDebug: MissionDebug;
+  graphics: GraphicsManager;
+  graphicsSettings: GraphicsSettings;
+  graphicsDebug: GraphicsDebug;
   stepMissionsSubstep(dt: number, isPaused: boolean): void;
+  updateGraphicsFrame(dt: number, isPaused: boolean): void;
   updateMissionPresentation(): void;
   teleportControlled(x: number, z: number): void;
   dispose(): void;
@@ -91,22 +96,6 @@ export async function createCityScene(
   try {
     const physics = await PhysicsManager.create(scene);
     cleanup.push(() => physics.dispose());
-
-    scene.clearColor = new Color4(0.62, 0.76, 0.92, 1.0);
-
-    const ambientLight = new HemisphericLight("ambientDaylight", new Vector3(0, 1, 0), scene);
-    ambientLight.diffuse = new Color3(0.76, 0.84, 0.96);
-    ambientLight.groundColor = new Color3(0.22, 0.20, 0.18);
-    ambientLight.intensity = 0.50;
-
-    const sunLight = new DirectionalLight(
-      "sunLight",
-      new Vector3(-0.65, -0.85, -0.45).normalize(),
-      scene
-    );
-    sunLight.diffuse = new Color3(1.0, 0.95, 0.86);
-    sunLight.specular = new Color3(0.35, 0.35, 0.35);
-    sunLight.intensity = 1.05;
 
     const urlParams = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
     const worldMode: WorldSceneMode = urlParams?.get("world") === "district" ? "district" : "openworld";
@@ -229,6 +218,26 @@ export async function createCityScene(
       }
     }
 
+    const districtFog = chunkManager ? null : new DistanceFog(scene);
+    if (districtFog) cleanup.push(() => districtFog.dispose());
+    const activeFog = chunkManager ? chunkManager.fog : districtFog;
+
+    const graphics = new GraphicsManager(
+      engine,
+      scene,
+      resources.materials,
+      [camera.camera, vehicleCamera.camera],
+      activeFog,
+      DEFAULT_WORLD_CONFIG
+    );
+    cleanup.push(() => graphics.dispose());
+
+    graphics.registerPersistentShadowCasters(character.getShadowCasterMeshes());
+    graphics.registerPersistentShadowCasters(vehicles.vehicle.model.getShadowCasterMeshes());
+    if (chunkManager) {
+      chunkManager.setLodDistanceScale(graphics.lodDistanceScale);
+    }
+
     const debug = new PhysicsDebug(physics, props, player, vehicles, interaction, appContainer);
     cleanup.push(() => debug.dispose());
 
@@ -254,14 +263,29 @@ export async function createCityScene(
         },
         onChunkResidentReady: (chunk) => {
           missions.handleChunkResidentReady(chunk.id);
+          graphics.registerChunkGraphics(
+            chunk.id,
+            chunk.descriptor.bounds.originX,
+            chunk.descriptor.bounds.originZ,
+            chunk.shadowCasters,
+            chunk.localLightCandidates
+          );
         },
         onChunkWillUnload: (chunk) => {
           missions.handleChunkWillUnload(chunk.id);
+          graphics.unregisterChunkGraphics(chunk.id);
         },
       });
       for (const chunk of chunkManager.chunksById.values()) {
         if (chunk.isResident) {
           missions.handleChunkResidentReady(chunk.id);
+          graphics.registerChunkGraphics(
+            chunk.id,
+            chunk.descriptor.bounds.originX,
+            chunk.descriptor.bounds.originZ,
+            chunk.shadowCasters,
+            chunk.localLightCandidates
+          );
         }
       }
     } else {
@@ -286,10 +310,33 @@ export async function createCityScene(
     applyDevPanelsVisibility();
     cleanup.push(() => appContainer.classList.remove("dev-ui-hidden"));
 
+    const graphicsSettings = new GraphicsSettings(appContainer, graphics, {
+      onOpen: () => input.reset(),
+      onClose: () => input.reset(),
+      onSettingsChanged: (mgr) => {
+        if (chunkManager) {
+          chunkManager.setLodDistanceScale(mgr.lodDistanceScale);
+        }
+      },
+    });
+    cleanup.push(() => graphicsSettings.dispose());
+
+    const graphicsDebug = new GraphicsDebug(
+      engine,
+      canvas,
+      graphics,
+      resources.materials,
+      chunkManager,
+      appContainer,
+      () => graphicsSettings.open()
+    );
+    cleanup.push(() => graphicsDebug.dispose());
+
     const missionHud = new MissionHUD(appContainer, {
       onCancelMission: () => missions.cancelActiveMission(),
       onRestartMission: () => missions.restartMission(),
       onToggleDevPanels: toggleDevPanels,
+      onOpenGraphicsSettings: () => graphicsSettings.toggle(),
     });
     missionHud.setDevPanelsVisibleLabel(devPanelsVisible);
     cleanup.push(() => missionHud.dispose());
@@ -328,15 +375,38 @@ export async function createCityScene(
     cleanup.push(() => missionDebug.dispose());
 
     const onMissionHotkeys = (e: KeyboardEvent): void => {
-      if (e.code === "KeyH" && !dialoguePanel.isOpen) {
+      if (e.code === "KeyG" && !dialoguePanel.isOpen) {
+        graphicsSettings.toggle();
+      } else if (e.code === "KeyL" && !dialoguePanel.isOpen && !graphicsSettings.isOpen) {
+        graphics.toggleHeadlights();
+      } else if (e.code === "KeyH" && !dialoguePanel.isOpen && !graphicsSettings.isOpen) {
         const visible = toggleDevPanels();
         missionHud.setDevPanelsVisibleLabel(visible);
-      } else if (e.code === "KeyK" && !dialoguePanel.isOpen && missions.lifecycleState === "FAILED") {
+      } else if (e.code === "KeyK" && !dialoguePanel.isOpen && !graphicsSettings.isOpen && missions.lifecycleState === "FAILED") {
         missions.restartMission();
       }
     };
     window.addEventListener("keydown", onMissionHotkeys);
     cleanup.push(() => window.removeEventListener("keydown", onMissionHotkeys));
+
+    const updateGraphicsFrame = (dt: number, isPaused: boolean): void => {
+      const focusPos = interaction.isDriving ? vehicles.vehicle.position : player.position;
+      graphics.update({
+        dt,
+        isPaused,
+        focusX: focusPos.x,
+        focusY: focusPos.y,
+        focusZ: focusPos.z,
+        isDriving: interaction.isDriving,
+        vehiclePos: vehicles.vehicle.position,
+        vehicleForward: vehicles.vehicle.chassisNode.forward,
+      });
+      if (chunkManager) {
+        chunkManager.setLodDistanceScale(graphics.lodDistanceScale);
+      }
+      ambient.setNightFactor(graphics.metrics.nightFactor);
+      vehicles.syncLights(graphics.metrics.headlightsActive);
+    };
 
     const stepMissionsSubstep = (dt: number, isPaused: boolean): void => {
       const entityPos = interaction.isDriving ? vehicles.vehicle.position : player.position;
@@ -453,7 +523,11 @@ export async function createCityScene(
       minimap,
       dialoguePanel,
       missionDebug,
+      graphics,
+      graphicsSettings,
+      graphicsDebug,
       stepMissionsSubstep,
+      updateGraphicsFrame,
       updateMissionPresentation,
       teleportControlled,
       dispose,

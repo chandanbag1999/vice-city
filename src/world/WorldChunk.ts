@@ -1,7 +1,9 @@
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { GlbInstanceHandle } from "../assets/AssetLoader";
 import { StaticColliderFactory } from "../physics/StaticColliderFactory";
+import { LocalLightCandidate } from "../rendering/LightingManager";
 import { ChunkDescriptor, ChunkLODLevel, ChunkState } from "./WorldTypes";
 
 /**
@@ -32,6 +34,8 @@ export class WorldChunk {
   lod2Root: TransformNode | null = null;
   colliders: StaticColliderFactory | null = null;
   readonly glbHandles: GlbInstanceHandle[] = [];
+  readonly shadowCasters: AbstractMesh[] = [];
+  readonly localLightCandidates: LocalLightCandidate[] = [];
 
   lod0Triangles = 0;
   lod1Triangles = 0;
@@ -120,6 +124,8 @@ export class WorldChunk {
       this.glbHandles[i]!.dispose();
     }
     this.glbHandles.length = 0;
+    this.shadowCasters.length = 0;
+    this.localLightCandidates.length = 0;
 
     if (this.colliders) {
       this.colliders.dispose();

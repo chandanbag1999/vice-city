@@ -91,6 +91,10 @@ export class AmbientSimulation {
     }
   }
 
+  public setNightFactor(nightFactor: number): void {
+    this.traffic.pool.setNightFactor(nightFactor);
+  }
+
   public reset(seed = 20260701): void {
     this.traffic.reset(this.traffic.desiredActiveCount, seed);
     this.pedestrians.reset(this.pedestrians.desiredActiveCount, seed + 1);

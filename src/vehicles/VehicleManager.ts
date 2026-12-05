@@ -17,6 +17,9 @@ export class VehicleManager {
   readonly suspension: RaycastSuspension;
   readonly controller: VehicleController;
 
+  private _lastBrakeInput = false;
+  private _lastOccupied = false;
+
   constructor(
     scene: Scene,
     physics: PhysicsManager,
@@ -33,6 +36,10 @@ export class VehicleManager {
   }
 
   public step(dt: number, input: InputState | null, isOccupied: boolean): void {
+    this._lastOccupied = isOccupied;
+    this._lastBrakeInput = Boolean(
+      isOccupied && input && (input.brake > 0.1 || input.handbrake)
+    );
     this.controller.step(this.vehicle, dt, input, isOccupied);
 
     // Explicit out-of-world safety recovery (never forces upright during normal driving)
@@ -43,6 +50,14 @@ export class VehicleManager {
 
   public syncVisuals(): void {
     this.vehicle.model.syncWheels(this.vehicle.wheelStates);
+  }
+
+  public syncLights(headlightsOn: boolean): void {
+    const isReversing = this._lastOccupied && this.runtimeState.isReversing;
+    const isBraking =
+      this._lastBrakeInput ||
+      (this._lastOccupied && this.runtimeState.isHandbraking);
+    this.vehicle.model.updateLights(headlightsOn, isBraking, isReversing);
   }
 
   public resetVehicle(): void {

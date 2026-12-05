@@ -83,9 +83,10 @@ Vice-City/
 ├── vite.config.ts             # Vite development & build configuration
 │
 ├── src/                       # TypeScript engine and gameplay source
-│   ├── assets/                # Runtime glTF 2.0 / GLB manifest & ref-counted cache
+│   ├── assets/                # Runtime glTF 2.0 / GLB, KTX2 & Meshopt loader + manifest
 │   │   ├── AssetLoader.ts     # Ref-counted AssetContainer cache & deduplicated GLB loads
-│   │   └── AssetRegistry.ts   # Versioned asset manifest (coastal_kiosk.glb)
+│   │   ├── AssetRegistry.ts   # Manifest (coastal_kiosk, planter_meshopt, signage_ktx2)
+│   │   └── CompressedAssetConfig.ts # Local `/decoders/` URL config & telemetry counters
 │   ├── camera/                # Third-person on-foot & vehicle follow cameras
 │   │   ├── CameraConfig.ts    # On-foot camera parameters (distance, damping, cushions)
 │   │   ├── ThirdPersonCamera.ts # Spherical orbit & post-damping Havok probe clamping
@@ -149,9 +150,19 @@ Vice-City/
 │   │   ├── PlayerConfig.ts    # Character capsule & movement constants
 │   │   ├── PlayerController.ts# PhysicsCharacterController wrapper & 7-state FSM
 │   │   └── PlayerState.ts     # Movement state enum (IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND)
-│   ├── rendering/             # Multi-tier LOD selection & atmospheric distance fog
-│   │   ├── DistanceFog.ts     # Coastal linear fog masking far chunk boundaries
-│   │   └── LODManager.ts      # Hysteresis-based LOD 0/1/2 selector (decoupled from colliders)
+│   ├── rendering/             # Day-night atmosphere, shadows, lighting, LOD & adaptive quality
+│   │   ├── AdaptiveQualityController.ts # Hysteresis-guarded runtime resolution scaling
+│   │   ├── AtmosphereController.ts # Sun/ambient color grading & distance fog curves
+│   │   ├── DayNightCycle.ts   # 24-hour solar arc & sunrise/midday/sunset/midnight presets
+│   │   ├── DistanceFog.ts     # Coastal linear fog baseline helper
+│   │   ├── GraphicsConfig.ts  # Day cycle length, light pool radius & retro-coastal palette
+│   │   ├── GraphicsManager.ts # Unified atmosphere, sky, shadow, bloom & scaling facade
+│   │   ├── GraphicsQuality.ts # Presets (auto/low/balanced/high) & `vice_city_graphics_v1`
+│   │   ├── LightingManager.ts # Invariant-enabled pooled streetlamp PointLights + headlights
+│   │   ├── LODManager.ts      # Hysteresis-based LOD 0/1/2 selector (decoupled from colliders)
+│   │   ├── PostProcessManager.ts # `high`-tier HDR Bloom pipeline with clean teardown
+│   │   ├── ShadowManager.ts   # Standard PCF & Cascaded Shadow Maps + chunk cutoff scoping
+│   │   └── SkySystem.ts       # Unlit 64px LUT sky dome & solar disc tracking
 │   ├── scene/                 # Scene creation & geometry management
 │   │   ├── createCityScene.ts # Controllable city block + Havok physics + vehicle + ambient assembly
 │   │   └── createTestScene.ts # 3D geometric test environment & orbit camera
@@ -166,11 +177,13 @@ Vice-City/
 │   ├── ui/                    # UI & diagnostic telemetry
 │   │   ├── AmbientDebug.ts    # Optional F6 navigation debug overlay (dynamically updates on stream)
 │   │   ├── DialoguePanel.ts   # Blocking mission briefing card (`Accept` / `Decline`)
+│   │   ├── GraphicsDebug.ts   # Optional F9 atmosphere, shadow, light pool & decoder debug panel
+│   │   ├── GraphicsSettings.ts # `[G]` Interactive graphics & time-of-day settings modal
 │   │   ├── Minimap.ts         # Pre-cached `144×144` Canvas 2D road map, zoom & objective route
 │   │   ├── MissionDebug.ts    # Optional F8 mission telemetry, state & quick-restart inspector
-│   │   ├── MissionHUD.ts      # Active objective, step progress, timer, credits & Dev UI toggle
+│   │   ├── MissionHUD.ts      # Active objective, step progress, credits, `[G]` & Dev UI toggle
 │   │   ├── ObjectiveCompass.ts# Viewport-top bearing chevron, target label & meter distance
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, streaming, LOD, AI, WASM & JS heap)
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, lighting/shadows, WASM & JS heap)
 │   │   ├── VehicleHUD.ts      # Synchronized speedometer (`km/h`), gear, grounded wheels & prompts
 │   │   ├── VirtualJoystick.ts # Responsive floating thumbstick, `ACT` & driving overlay
 │   │   └── WorldDebug.ts      # Optional `World Debug: OFF/ON (F7)` chunk border inspector
@@ -223,7 +236,7 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 8: Missions, Interactions & Game Objectives `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and 600s soak verified; `< 900 MB` total process budget, Blender DCC, KTX2/Meshopt, and physical mobile device testing `[UNVERIFIED]`). Adds event-driven mission progression (`MissionManager`, swept `CheckpointTrigger`, non-loading road-lattice `ObjectiveNavigation`, `ProgressionState` with `vice_city_progression_v1`), interactive HUD/Minimap/Compass/Dialogue UI, mobile `ACT` control, `F8` mission debugger, and three playable missions (**Coastal Delivery**, **Against the Clock**, and **Neighborhood Contact**) across the `6 × 4` streamed city.
+> **Phase 9: Atmospheric Graphics & Advanced Optimization `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `1280×720` & `390×844`, 600s Day `58–60 FPS` / 600s Night `59–61 FPS`, offline KTX2 & Meshopt decoding, and `20.24 MB` dist with maps / `6.65 MB` without maps verified; Blender DCC export `[BLOCKED]`/`[UNVERIFIED]`; `< 900 MB` OS process RAM & physical mobile devices `[UNVERIFIED]`). Adds a 24h retro-coastal `DayNightCycle`, unlit LUT `SkySystem`, invariant-enabled streetlamp `LightingManager` + vehicle `[L]` headlights, chunk-scoped `ShadowManager` (`standard` & `cascaded` CSM), `high`-tier Bloom, hysteresis `AdaptiveQualityController`, `[G]` `GraphicsSettings` (`vice_city_graphics_v1`), and `[F9]` `GraphicsDebug`.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
@@ -233,6 +246,7 @@ Vice-City/
   - **F4 (or Debug Panel):** Toggle Havok colliders, player capsule, vehicle suspension rays, contact markers, and center-of-mass inspector (`OFF` by default)
   - **F6 (or Debug Panel):** Toggle navigation debug overlay (`OFF` by default; refreshes dynamically across streamed chunks)
   - **Missions & UI Hotkeys:** `E` (or mobile `ACT`) talk to mission contact / deliver cargo, `Enter / E` accept dialogue, `Esc / X` decline dialogue, `K` quick-retry failed mission, `H` toggle Dev Telemetry & Debug panels, `F8` toggle Mission Debug inspector (`OFF` by default)
+  - **Graphics & Atmosphere Hotkeys:** `G` (or HUD `Graphics [G]`) open Graphics & Atmosphere Settings modal, `L` toggle vehicle headlights, `F9` toggle Graphics Debug overlay (`OFF` by default)
   - **F7 (or Debug Panel):** `World Debug: OFF/ON (F7)` spatial chunk boundaries & streaming inspector (`OFF` by default)
   - **Mouse / Esc:** Spherical orbit camera look / release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
@@ -281,7 +295,10 @@ pnpm run test:world
 # Run automated mission playthroughs, progression, HUD, minimap & 5-config benchmark suite
 pnpm run test:missions
 
-# Run sustained driving, open-world streaming, AI & mission profiling test (default 60s; supports SUSTAINED_SECONDS=600)
+# Run atmospheric day/night, lighting, shadow, KTX2/Meshopt offline decoding & 10-config benchmark suite
+pnpm run test:graphics
+
+# Run sustained driving, open-world streaming, AI & mission profiling test (default 60s; supports SUSTAINED_SECONDS=600, SUSTAINED_TIME=day|night|cycle)
 pnpm run test:sustained
 ```
 

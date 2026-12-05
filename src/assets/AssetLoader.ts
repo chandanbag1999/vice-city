@@ -5,6 +5,11 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import "@babylonjs/loaders/glTF/2.0/glTFLoader";
 import { getAssetDefinition } from "./AssetRegistry";
+import {
+  configureCompressedAssetDecoders,
+  recordCompressedAssetFailure,
+  recordCompressedAssetSuccess,
+} from "./CompressedAssetConfig";
 
 interface CachedAssetEntry {
   readonly assetId: string;
@@ -36,7 +41,9 @@ export class AssetLoader {
   constructor(
     private readonly scene: Scene,
     private readonly maxIdleCachedAssets = 8
-  ) {}
+  ) {
+    configureCompressedAssetDecoders();
+  }
 
   public async loadContainer(assetId: string): Promise<CachedAssetEntry> {
     if (this._disposed) {
@@ -81,6 +88,7 @@ export class AssetLoader {
         };
         this._cache.set(assetId, entry);
         this._totalLoads++;
+        recordCompressedAssetSuccess(assetId);
         this._lastLoadMs = performance.now() - start;
         this._inFlight.delete(assetId);
         this.trimIdleCache();
@@ -89,6 +97,8 @@ export class AssetLoader {
       .catch((error: unknown) => {
         this._inFlight.delete(assetId);
         this._failedLoads++;
+        const msg = error instanceof Error ? error.message : String(error);
+        recordCompressedAssetFailure(`${assetId}: ${msg}`);
         throw error;
       });
 

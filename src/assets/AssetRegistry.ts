@@ -3,6 +3,7 @@ export interface GlbAssetDefinition {
   readonly rootUrl: string;
   readonly filename: string;
   readonly format: "glb";
+  readonly compression?: "none" | "meshopt" | "ktx2";
 }
 
 /**
@@ -15,6 +16,21 @@ export const ASSET_REGISTRY: Record<string, GlbAssetDefinition> = {
     rootUrl: "/assets/props/",
     filename: "coastal_kiosk.glb",
     format: "glb",
+    compression: "none",
+  },
+  coastal_planter_meshopt: {
+    id: "coastal_planter_meshopt",
+    rootUrl: "/assets/props/",
+    filename: "coastal_planter_meshopt.glb",
+    format: "glb",
+    compression: "meshopt",
+  },
+  coastal_signage_ktx2: {
+    id: "coastal_signage_ktx2",
+    rootUrl: "/assets/props/",
+    filename: "coastal_signage_ktx2.glb",
+    format: "glb",
+    compression: "ktx2",
   },
 };
 

@@ -191,9 +191,16 @@ Every asset added to the project must pass validation:
 
 ---
 
-## 10. Procedural Baseline & Phase 7 Runtime GLB Integration Status
+## 10. Procedural Baseline & Phase 9 Offline Compressed Asset Pipeline Status
 
-- **Phase 7 Runtime GLB Loading Status:** `[VERIFIED - DESKTOP]` (Uncompressed clean-room binary GLB; KTX2 & Meshopt `[UNVERIFIED]`).
-- **Implemented Loader & Manifest (`src/assets/`):** Installed `@babylonjs/loaders@9.35.0` and registered `@babylonjs/loaders/glTF/2.0/glTFLoader` alongside `AssetRegistry.ts` and `AssetLoader.ts` (`SceneLoader.LoadAssetContainerAsync` with ref-counted caching, in-flight request deduplication, missing-asset error telemetry, and chunk cancellation token guards).
-- **Verified Original GLB Prop:** `public/assets/props/coastal_kiosk.glb` (`7,560 bytes`, generated deterministically via `scripts/generate-glb-assets.mjs` as an original clean-room uncompressed glTF 2.0 binary) streams dynamically across checker-alternating plaza corners, is reused from cache across chunks, and is verified via HTTP production preview (`GET /assets/props/coastal_kiosk.glb`) and headless Chrome WebGPU/WebGL 2 runs.
-- **Pending Compression & Blender DCC Step:** Because Blender is unavailable on the workstation PATH, Blender-authored character/vehicle swaps and CLI compression (`KHR_texture_basisu` KTX2 + `EXT_meshopt_compression` via `gltfpack`) remain `[UNVERIFIED]` and scheduled for Phase 9.
+- **Phase 9 Runtime GLB, KTX2 & Meshopt Compression Status:** `[VERIFIED - DESKTOP]` (Programmatic clean-room GLB/KTX2/Meshopt assets + offline `/decoders/`; Blender 4.x DCC export remains `[BLOCKED]`/`[UNVERIFIED]`).
+- **Offline Decoder Bundle (`public/decoders/`, `scripts/setup-decoders.mjs`, `src/assets/CompressedAssetConfig.ts`):**
+  - `setup-decoders.mjs` deterministically builds/copies `697.6 KB` of local runtime decoders into `public/decoders/`: `babylon.ktx2Decoder.js` (`23.4 KB` IIFE bundled via `rolldown` exposing `KTX2DECODER`), `meshopt_decoder.js` (`28.7 KB` from `meshoptimizer@1.3.0`), `msc_basis_transcoder.js` (`61.8 KB`), `msc_basis_transcoder.wasm` (`444.9 KB`), `uastc_astc.wasm` (`11.9 KB`), `uastc_bc7.wasm` (`14.3 KB`), `uastc_r8_unorm.wasm` (`13.8 KB`), `uastc_rg8_unorm.wasm` (`17.2 KB`), `uastc_rgba8_srgb_v2.wasm` (`23.6 KB`), `uastc_rgba8_unorm_v2.wasm` (`29.4 KB`), and `zstddec.wasm` (`28.5 KB`).
+  - `configureCompressedAssetDecoders()` configures `MeshoptCompression.Configuration` and `KhronosTextureContainer2.URLConfig` to resolve exclusively from `/decoders/*` with zero external CDN requests, importing `@babylonjs/loaders/glTF/2.0/Extensions/EXT_meshopt_compression` and `@babylonjs/loaders/glTF/2.0/Extensions/KHR_texture_basisu`.
+- **Verified Original GLB & Compressed Assets (`scripts/generate-glb-assets.mjs`):**
+  - `public/assets/props/coastal_kiosk.glb` (`7,560 bytes`): Uncompressed baseline clean-room glTF 2.0 prop.
+  - `public/assets/props/coastal_planter_meshopt.glb` (`4,212 bytes`): Real `EXT_meshopt_compression` vertex/index buffer encoding via `MeshoptEncoder`.
+  - `public/assets/textures/coastal_signage.ktx2` (`4,256 bytes`): Spec-compliant KTX2 v2.0 `64×64` UASTC 4×4 supercompressed coastal graphic.
+  - `public/assets/props/coastal_signage_ktx2.glb` (`9,088 bytes`): Embedded `KHR_texture_basisu` KTX2 texture asset mounted with plaza props in `ChunkDescriptor.ts`.
+  - All three GLBs stream across resident chunks via ref-counted `AssetLoader.ts` (`cacheHits >= 3`, `failedLoads: 0`, explicit 404 fallback telemetry verified on WebGPU & WebGL 2).
+- **Pending External DCC Step:** Because `blender` is unavailable on the workstation PATH, Blender-authored character/vehicle swaps remain `[BLOCKED]`/`[UNVERIFIED]`.

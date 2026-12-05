@@ -2,8 +2,8 @@
 
 > **Document Type:** Dependency-Aware Milestone & Engineering Roadmap  
 > **Status:** Authoritative Multi-Phase Plan  
-> **Current Phase:** Phase 4: Havok Physics V2 & Interactive Objects `[VERIFIED]` (Desktop WebGPU/WebGL 2 verified; physical mobile testing `[UNVERIFIED]`)  
-> **Last Verified Date:** 2026-12-02  
+> **Current Phase:** Phase 7: Spatial World Streaming & LOD Management `[VERIFIED - DESKTOP]` (Desktop WebGPU/WebGL 2, 600s open-world soak verified; Blender/KTX2/Meshopt & physical mobile testing `[UNVERIFIED]`)  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -17,10 +17,10 @@ flowchart TD
     P1 --> P2["Phase 2: Small Optimized 3D Environment [COMPLETED]"]
     P2 --> P3["Phase 3: Player Movement, Camera & Input Abstraction [COMPLETED]"]
     P3 --> P4["Phase 4: Havok Physics V2 & Interactive Objects [COMPLETED - DESKTOP VERIFIED]"]
-    P4 --> P5["Phase 5: Drivable Vehicle Simulation [NEXT APPROVED]"]
-    P5 --> P6["Phase 6: Ambient Traffic & Pedestrian AI"]
-    P6 --> P7["Phase 7: Spatial World Streaming & LOD"]
-    P7 --> P8["Phase 8: Missions, Interactions & Objectives"]
+    P4 --> P5["Phase 5: Drivable Vehicle Simulation [COMPLETED - DESKTOP VERIFIED]"]
+    P5 --> P6["Phase 6: Ambient Traffic & Pedestrian AI [COMPLETED - DESKTOP VERIFIED]"]
+    P6 --> P7["Phase 7: Spatial World Streaming & LOD [COMPLETED - DESKTOP VERIFIED]"]
+    P7 --> P8["Phase 8: Missions, Interactions & Objectives [NEXT APPROVED]"]
     P8 --> P9["Phase 9: Atmospheric Graphics & Advanced Optimization"]
     P9 --> P10["Phase 10: Content Polish, Release & Packaging"]
 ```
@@ -174,17 +174,21 @@ flowchart TD
 ---
 
 ### Phase 7: Spatial World Streaming & LOD Management
-- **Status:** `[NOT_STARTED]`
-- **Objective:** Expand the urban environment beyond a single block into a multi-district city using 64m × 64m grid chunks with asynchronous streaming and LOD.
+- **Status:** `[VERIFIED - DESKTOP]` (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, GLB runtime asset reuse, and 600s open-world soak verified; Blender DCC, KTX2/Meshopt transcoding & physical mobile testing `[UNVERIFIED]`)
+- **Objective:** Expand the urban environment beyond a single block into a connected multi-district city using 64m × 64m grid chunks with budgeted streaming, 3-tier LODs, coastal fog, runtime GLB loading, and chunk-aware navigation.
 - **Prerequisites:** Phase 6 simulation systems.
-- **Expected Deliverables:**
-  - Spatial Chunk Manager tracking player position on a 2D grid.
-  - Asynchronous chunk load, activate, cache, and dispose lifecycle.
-  - LOD 0 (high detail) to LOD 2 (low poly / billboard impostors).
-  - Distance fog masking chunk streaming boundaries.
-- **Technical Risks:** Hitching/stuttering during chunk glTF loading and GPU buffer creation.
-- **Verification Method:** Drive at top vehicle speed across 6 city blocks; monitor frame time variance and memory growth.
-- **Completion Criteria:** Memory usage stays below 900 MB across continuous traversal; frame drops remain under 16ms.
+- **Completed Deliverables:**
+  - `src/world/` (`WorldConfig.ts`, `WorldTypes.ts`, `ChunkCoordinates.ts`, `WorldLayout.ts`, `ChunkDescriptor.ts`, `ChunkResourceRegistry.ts`, `WorldChunk.ts`, `ChunkFactory.ts`, `ChunkScheduler.ts`, `WorldBoundary.ts`, `ChunkManager.ts`, `WorldNavigation.ts`): `6 × 4` (`24`-block, `384m × 256m`) city streamed around active player/vehicle with radius-1 active ring (`<= 9` active), bounded cache (`<= 6` cached, `<= 15` resident), hysteresis retention, 2.0 ms frame-budgeted incremental scheduler with stale cancellation tokens & retry handling, LOD-independent Havok colliders, closed perimeter walls, immediate teleport/reset hydration, and stitched cross-chunk road/sidewalk navigation.
+  - `src/rendering/` (`LODManager.ts`, `DistanceFog.ts`): 3 genuine geometric LOD levels (`LOD 0` `9,572` tris / `LOD 1` `1,332` tris / `LOD 2` `50` tris per baseline block) with distance hysteresis and `FOGMODE_LINEAR` fog (`135m..245m`).
+  - `src/assets/` (`AssetRegistry.ts`, `AssetLoader.ts`) & `public/assets/props/coastal_kiosk.glb` (`7,560 bytes`, clean-room uncompressed glTF 2.0): `@babylonjs/loaders@9.35.0` ref-counted `AssetContainer` cache with in-flight deduplication and missing-asset failure recovery.
+  - `src/ui/WorldDebug.ts` (`F7` chunk-border overlay), extended `Telemetry.ts`, legacy `?world=district` fixture retention, plus resolution of Task 007 review findings (shared `MaterialLibrary` `dispose(false, false)`, active-only Havok bodies for pooled ambient agents, pre-allocated zero-allocation metrics objects, and dynamic `F6` navigation debug reload).
+- **Technical Risks & Mitigations:** Eliminated outer-ring eviction thrashing via deterministic cache-ring slot selection + retention bonus (`retainBonusSq = 16000`), and split `ChunkFactory` terrain/LOD/prop slices so steady streaming stays `0.00–0.50 ms` per frame (vs `2.0 ms` target). KTX2 (`KHR_texture_basisu`) and Meshopt (`EXT_meshopt_compression`) transcoding remains `[UNVERIFIED]` as Blender is absent from workstation PATH.
+- **Verification Results:**
+  - `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`: 0 errors (`956` modules, `1,593.09 kB` main chunk, `388.68 kB` gzip).
+  - `pnpm run test:world`: `13` assertions passed on WebGPU and `13` on WebGL 2, production GLB `7,560 bytes` HTTP verified, plus 4 open-world benchmarks (`59.7–60.6 FPS`, `16.50–16.76 ms` avg, `19.0–20.3 ms` p95, `52.4–89.6 MB` JS heap).
+  - `pnpm run test:browser` (`60 FPS` settled WebGPU/WebGL 2), `pnpm run test:physics`, `pnpm run test:vehicle`, `pnpm run test:traffic` (`14/14` x 2), `pnpm run test:pedestrians` (`10/10` x 2 + 12 benchmarks `59.9–60.2 FPS`) all passed cleanly.
+  - `pnpm run test:sustained`: 60s (`60 FPS`, `0.00–0.20 ms` steady streaming, `65.5 -> 75.0 MB` heap) and 600s (`1280x720`, `60 FPS`, `393 loads / 378 unloads`, `58.6 -> 60.5 MB` `+1.9 MB` heap).
+- **Completion Criteria:** Met for desktop multi-block streaming & LOD prototype; ready for Phase 8 review upon explicit user approval.
 
 ---
 

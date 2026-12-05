@@ -97,7 +97,7 @@ async function runBackendSuite(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0&world=district` });
 
     for (let i = 0; i < 60; i++) {
       const r = await client.send("Runtime.evaluate", {
@@ -618,7 +618,7 @@ async function captureVehicleScreenshots(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&ambient=0&world=district` });
     for (let i = 0; i < 60; i++) {
       const r = await client.send("Runtime.evaluate", {
         expression: "Boolean(window.__game)",

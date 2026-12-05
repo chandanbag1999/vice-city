@@ -3,7 +3,7 @@
 > **Document Type:** Technical Stack Specification & Evaluation  
 > **Status:** `[VERIFIED]` / Project Standard Baseline  
 > **Architecture Level:** Non-Negotiable Core Stack  
-> **Last Verified Date:** 2026-12-02  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -75,8 +75,8 @@ graph TD
 - **Browser Compatibility:** All WebGPU and WebGL 2 capable browsers on Windows, macOS, Linux, Android, and iOS.
 - **License:** Apache License 2.0.
 - **Official Documentation:** [doc.babylonjs.com](https://doc.babylonjs.com/)
-- **Selected Version:** `9.35.0` (Pinned stable in `package.json`).
-- **Installed Status:** `[VERIFIED]` Installed in Phase 1 (Task 002).
+- **Selected Version:** `9.35.0` (`@babylonjs/core` & `@babylonjs/loaders` both pinned at `9.35.0` in `package.json` & `pnpm-lock.yaml`).
+- **Installed Status:** `[VERIFIED]` `@babylonjs/core` installed in Phase 1 (Task 002); `@babylonjs/loaders@9.35.0` installed and verified for glTF 2.0 / GLB `AssetContainer` streaming in Phase 7 (Task 008).
 - **Known Integration Risks:** WebGPU compute pipeline shader compilation stutters on first render if materials are not pre-warmed.
 
 ---
@@ -178,5 +178,7 @@ graph TD
 | **BM-002** | **WebGL 2** (Parallel shaders) | Chrome 156.0.8078.80 (WebGPU disabled simulation) | Lenovo IdeaPad Slim 3i (Core i3-1005G1, UHD G1, Win11) | 762 × 484 | 1.00 | **60 FPS** | **59 FPS** | 5 | N/A | `[VERIFIED]` | Phase 1 automatic fallback verified. |
 | **BM-003** | **WebGPU** + Havok `1.3.14` | Headless Chrome CDP | Core i3-1005G1 (4 logical CPUs, 7.75 GB RAM, Win11) | 762 × 428 | 1.00 | **60 FPS** | **60 FPS** | 76 | N/A | `[VERIFIED]` | Phase 4 (22 static / 9 dynamic / 1 animated body); Havok step 0.10–0.40 ms; 50-box stress active peak 1.20 ms, settled 0.30–0.40 ms. |
 | **BM-004** | **WebGL 2** + Havok `1.3.14` | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 7.75 GB RAM, Win11) | 762 × 428 | 1.00 | **60 FPS** | **60 FPS** | 76 | N/A | `[VERIFIED]` | Phase 4 WebGL 2 fallback; Havok step 0.20–0.40 ms; JS Heap 24.8–27.5 MB. |
+| **BM-007** | **WebGPU** Open-World (`test:world`) | Headless Chrome CDP | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **60 FPS** | **60.6 FPS** | 157 | N/A | `[VERIFIED]` | Phase 7 `9` active / `6` cached chunks (`LOD 5/6/4`, `53,094` tris, `2.95 MB` geo); `16.51 ms` avg (`20.2 ms` p95); `0.30 ms` Havok; `52.4 MB` JS heap. |
+| **BM-008** | **WebGL 2** Open-World (`test:world`) | Headless Chrome CDP (WebGPU disabled) | Core i3-1005G1 (4 logical CPUs, 8 GB RAM, Win11) | 1280 × 720 | 1.00 | **60 FPS** | **60.6 FPS** | 157 | N/A | `[VERIFIED]` | Phase 7 fallback parity (`16.50 ms` avg, `19.0 ms` p95, `0.40 ms` Havok, `89.6 MB` JS heap); 600s soak held `60 FPS` (`58.6 -> 60.5 MB` heap, `393 loads / 378 unloads`). |
 | **BM-005** | WebGPU / WebGL 2 | Safari (iOS 17+) | iPhone 11 / A13 Bionic | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |
 | **BM-006** | WebGPU / WebGL 2 | Chrome (Android 12+) | Mid-tier Snapdragon / Dimensity | TBD | TBD | TBD | TBD | TBD | TBD | `[UNVERIFIED]` | Pending physical device test. |

@@ -14,17 +14,29 @@ import { PlayerCharacter } from "../player/PlayerCharacter";
 import { PlayerController } from "../player/PlayerController";
 import { ThirdPersonCamera } from "../camera/ThirdPersonCamera";
 import { VehicleCamera } from "../camera/VehicleCamera";
+import { DEFAULT_VEHICLE_CONFIG } from "../vehicles/VehicleConfig";
 import { VehicleManager } from "../vehicles/VehicleManager";
 import { VehicleHUD } from "../ui/VehicleHUD";
 import { PlayerVehicleInteraction } from "../gameplay/PlayerVehicleInteraction";
 import { AmbientSimulation } from "../simulation/AmbientSimulation";
 import { AmbientDebug } from "../ui/AmbientDebug";
+import { ChunkResourceRegistry } from "../world/ChunkResourceRegistry";
+import { ChunkManager } from "../world/ChunkManager";
+import { WorldNavigation } from "../world/WorldNavigation";
+import { DEFAULT_WORLD_CONFIG } from "../world/WorldConfig";
+import { WorldDebug } from "../ui/WorldDebug";
+
+export type WorldSceneMode = "openworld" | "district";
 
 export interface CitySceneResult {
+  worldMode: WorldSceneMode;
   scene: Scene;
   camera: ThirdPersonCamera;
   vehicleCamera: VehicleCamera;
-  environment: EnvironmentManager;
+  resources: ChunkResourceRegistry;
+  environment: EnvironmentManager | null;
+  chunkManager: ChunkManager | null;
+  worldNavigation: WorldNavigation | null;
   player: PlayerController;
   input: InputService;
   physics: PhysicsManager;
@@ -34,17 +46,18 @@ export interface CitySceneResult {
   interaction: PlayerVehicleInteraction;
   ambient: AmbientSimulation;
   ambientDebug: AmbientDebug;
+  worldDebug: WorldDebug;
   debug: PhysicsDebug;
+  teleportControlled(x: number, z: number): void;
   dispose(): void;
 }
 
 /**
- * Creates and initializes the Phase 5 Controllable City + Drivable Vehicle Scene:
- * - Natural sunny daylight lighting
- * - Modular urban block with explicit static colliders (roads, curbs, buildings, major roadside props)
- * - Havok Physics V2 simulation (60 Hz)
- * - Player character controller + retro procedural vehicle with 4-wheel raycast suspension
- * - Seamless ON_FOOT / DRIVING control transfer, camera switching, and driving HUD
+ * Creates the Vice-City urban scene in either:
+ * - `"openworld"` (default): 24-block (384m x 256m) connected city streamed in 64m x 64m chunks
+ *   with 3-tier LODs, coastal distance fog, GLB asset loading, and cross-chunk navigation.
+ * - `"district"` (`?world=district`): Legacy Phase 2-6 compact district fixture preserved for
+ *   deterministic baseline coordinate assertions.
  */
 export async function createCityScene(
   engine: AbstractEngine,
@@ -81,16 +94,45 @@ export async function createCityScene(
     sunLight.specular = new Color3(0.35, 0.35, 0.35);
     sunLight.intensity = 1.05;
 
-    const environment = new EnvironmentManager(scene);
-    cleanup.push(() => environment.dispose());
+    const urlParams = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+    const worldMode: WorldSceneMode = urlParams?.get("world") === "district" ? "district" : "openworld";
+    const ambientParam = urlParams?.get("ambient");
+    const initTraffic = ambientParam === "0" ? 0 : ambientParam === "bench" ? 10 : undefined;
+    const initPed = ambientParam === "0" ? 0 : ambientParam === "bench" ? 20 : undefined;
 
-    const props = new DynamicPropFactory(physics, environment.materials);
+    // Shared GPU materials + GLB AssetLoader owned centrally outside individual chunks
+    const resources = new ChunkResourceRegistry(scene);
+    cleanup.push(() => resources.dispose());
+
+    let environment: EnvironmentManager | null = null;
+    let chunkManager: ChunkManager | null = null;
+    let worldNavigation: WorldNavigation | null = null;
+
+    const spawnPosition = new Vector3(0, 0.2, -10.0);
+
+    if (worldMode === "district") {
+      environment = new EnvironmentManager(scene, resources.materials);
+      cleanup.push(() => environment?.dispose());
+    } else {
+      worldNavigation = new WorldNavigation(DEFAULT_WORLD_CONFIG);
+      chunkManager = new ChunkManager(
+        scene,
+        resources,
+        DEFAULT_WORLD_CONFIG,
+        spawnPosition.x,
+        spawnPosition.z
+      );
+      cleanup.push(() => chunkManager?.dispose());
+    }
+
+    const propsPlazaOrigin =
+      worldMode === "district" ? new Vector3(0, 0, 28.0) : new Vector3(11.0, 0.2, -13.0);
+    const props = new DynamicPropFactory(physics, resources.materials, propsPlazaOrigin);
     cleanup.push(() => props.dispose());
 
     const input = new InputService(canvas, appContainer);
     cleanup.push(() => input.dispose());
 
-    const spawnPosition = new Vector3(0, 0.2, -10.0);
     const character = new PlayerCharacter(scene);
     const player = new PlayerController(scene, character, spawnPosition);
     cleanup.push(() => player.dispose());
@@ -110,7 +152,14 @@ export async function createCityScene(
     const vehicleCamera = new VehicleCamera(scene, vehicleProbe);
     cleanup.push(() => vehicleCamera.dispose());
 
-    const vehicles = new VehicleManager(scene, physics, environment.materials);
+    const vehicleConfig =
+      worldMode === "district"
+        ? DEFAULT_VEHICLE_CONFIG
+        : {
+            ...DEFAULT_VEHICLE_CONFIG,
+            spawnPose: { position: new Vector3(2.15, 0.62, -13.5), yaw: 0 },
+          };
+    const vehicles = new VehicleManager(scene, physics, resources.materials, vehicleConfig);
     cleanup.push(() => vehicles.dispose());
     vehicleCamera.resetToVehicle(vehicles.vehicle.chassisNode);
 
@@ -129,13 +178,42 @@ export async function createCityScene(
     );
     cleanup.push(() => interaction.dispose());
 
-    const urlParams = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
-    const ambientParam = urlParams?.get("ambient");
-    const initTraffic = ambientParam === "0" ? 0 : ambientParam === "bench" ? 10 : undefined;
-    const initPed = ambientParam === "0" ? 0 : ambientParam === "bench" ? 20 : undefined;
+    if (chunkManager) {
+      interaction.setBeforeResetCallback((rx, rz) => {
+        chunkManager!.ensureImmediateNeighborhood(rx, rz, false);
+      });
+    }
 
-    const ambient = new AmbientSimulation(scene, physics, initTraffic, initPed);
+    const ambient = new AmbientSimulation(
+      scene,
+      physics,
+      initTraffic,
+      initPed,
+      20260701,
+      worldNavigation
+        ? {
+            roadGraph: worldNavigation.roadGraph,
+            sidewalkGraph: worldNavigation.sidewalkGraph,
+          }
+        : undefined
+    );
     cleanup.push(() => ambient.dispose());
+
+    if (chunkManager && worldNavigation) {
+      chunkManager.setNavigationHooks({
+        onChunkActivate: (chunk) => {
+          worldNavigation!.registerChunk(chunk);
+          ambient.handleChunkActivated(chunk);
+        },
+        onChunkDeactivate: (chunk) => {
+          worldNavigation!.unregisterChunk(chunk.id);
+          ambient.handleChunkUnloaded(chunk.id);
+        },
+      });
+      if ((initTraffic ?? ambient.traffic.desiredActiveCount) > 0 || (initPed ?? ambient.pedestrians.desiredActiveCount) > 0) {
+        ambient.reset(20260701);
+      }
+    }
 
     const debug = new PhysicsDebug(physics, props, player, vehicles, interaction, appContainer);
     cleanup.push(() => debug.dispose());
@@ -143,11 +221,34 @@ export async function createCityScene(
     const ambientDebug = new AmbientDebug(scene, ambient, appContainer);
     cleanup.push(() => ambientDebug.dispose());
 
+    const worldDebug = new WorldDebug(scene, chunkManager, appContainer);
+    cleanup.push(() => worldDebug.dispose());
+
+    const teleportPos = new Vector3();
+    const teleportControlled = (x: number, z: number): void => {
+      if (chunkManager) {
+        chunkManager.ensureImmediateNeighborhood(x, z, false);
+      }
+      if (interaction.isDriving) {
+        teleportPos.set(x, 0.62, z);
+        vehicles.vehicle.resetPose({ position: teleportPos, yaw: 0 });
+        vehicleCamera.resetToVehicle(vehicles.vehicle.chassisNode);
+      } else {
+        teleportPos.set(x, 0.25, z);
+        player.setPosition(teleportPos);
+        camera.resetToAnchor(player.position, camera.yaw, camera.pitch);
+      }
+    };
+
     return {
+      worldMode,
       scene,
       camera,
       vehicleCamera,
+      resources,
       environment,
+      chunkManager,
+      worldNavigation,
       player,
       input,
       physics,
@@ -157,7 +258,9 @@ export async function createCityScene(
       interaction,
       ambient,
       ambientDebug,
+      worldDebug,
       debug,
+      teleportControlled,
       dispose,
     };
   } catch (error) {

@@ -1,8 +1,7 @@
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { PhysicsRaycastResult, type IRaycastQuery } from "@babylonjs/core/Physics/physicsRaycastResult";
-import { createSeededRng, RoadNode } from "../navigation/NavigationTypes";
-import { RoadGraph } from "../navigation/RoadGraph";
+import { createSeededRng, IRoadGraph, RoadNode } from "../navigation/NavigationTypes";
 import { CollisionLayers } from "../physics/CollisionLayers";
 import { PhysicsManager } from "../physics/PhysicsManager";
 import { IntersectionController } from "./IntersectionController";
@@ -50,6 +49,14 @@ export class TrafficManager {
   private readonly _toTarget = new Vector3();
   private readonly _deltaPos = new Vector3();
   private readonly _scratchRight = new Vector3();
+  private readonly _metrics: TrafficRuntimeMetrics = {
+    activeCount: 0,
+    desiredCount: 0,
+    poolCapacity: 0,
+    recycleCount: 0,
+    lastUpdateMs: 0,
+    lastDecisionMs: 0,
+  };
 
   private readonly _seedNodesOrder: readonly string[] = [
     "av_s_start",
@@ -69,7 +76,7 @@ export class TrafficManager {
   constructor(
     scene: Scene,
     private readonly physics: PhysicsManager,
-    private readonly roadGraph: RoadGraph,
+    private readonly roadGraph: IRoadGraph,
     private readonly intersection: IntersectionController,
     config: Partial<TrafficConfig> = {},
     seed = 20260701
@@ -140,8 +147,38 @@ export class TrafficManager {
       if (!this.isNodeAreaClear(node, null, defaultPlayerVeh, null, 6.2)) continue;
 
       const agent = this.agents[spawned]!;
-      this.spawnAgentAtNode(agent, node, 0);
-      spawned++;
+      if (this.spawnAgentAtNode(agent, node, 0)) {
+        spawned++;
+      }
+    }
+
+    // Open-world / dynamic chunk fallback: fill remaining slots from available graph spawns near origin
+    if (spawned < this._desiredActiveCount && this.roadGraph.spawnNodes.length > 0) {
+      const spawns = this.roadGraph.spawnNodes;
+      const stride = Math.max(1, Math.floor(spawns.length / Math.max(1, this._desiredActiveCount)));
+      for (let i = 0; i < spawns.length && spawned < this._desiredActiveCount; i++) {
+        const node = spawns[(i * stride) % spawns.length]!;
+        if (node.isTerminal) continue;
+        if (!this.isNodeAreaClear(node, null, defaultPlayerVeh, null, 6.2)) continue;
+        const agent = this.agents[spawned]!;
+        if (this.spawnAgentAtNode(agent, node, 0)) {
+          spawned++;
+        }
+      }
+    }
+  }
+
+  public handleChunkUnloaded(chunkId: string): void {
+    for (let i = 0; i < this.agents.length; i++) {
+      const agent = this.agents[i]!;
+      if (!agent.active) continue;
+      if (
+        agent.currentNode?.chunkId === chunkId ||
+        agent.targetNode?.chunkId === chunkId ||
+        agent.queuedNextNode?.chunkId === chunkId
+      ) {
+        this.deactivateAgent(agent);
+      }
     }
   }
 
@@ -243,10 +280,11 @@ export class TrafficManager {
     const aiStart = performance.now();
     this.refreshStaggeredRaycasts(activeCount);
 
-    // Try spawning up to desired population safely on unobstructed spawn points
+    // Try spawning up to desired population safely on unobstructed spawn points near active focus
     this._respawnCooldown = Math.max(0, this._respawnCooldown - dt);
+    const focus = isPlayerOnFoot ? playerPos : playerVehPos;
     if (activeCount < this._desiredActiveCount && this._respawnCooldown <= 0) {
-      this.tryFillMissingAgents(playerPos, playerVehPos);
+      this.tryFillMissingAgents(focus, playerVehPos);
       this._respawnCooldown = 0.25;
     }
 
@@ -294,7 +332,7 @@ export class TrafficManager {
         this._rayOrigin.z + agent.forward.z * this.config.obstacleQueryRange
       );
 
-      this._rayQuery.ignoreBody = agent.slot.body;
+      this._rayQuery.ignoreBody = agent.slot.body ?? undefined;
       this._rayResult.reset(this._rayOrigin, this._rayEnd);
       this.physics.engine.raycastToRef(
         this._rayOrigin,
@@ -320,11 +358,20 @@ export class TrafficManager {
     if (!freeAgent) return;
 
     const startIdx = Math.floor(this._rng() * spawns.length);
-    for (let s = 0; s < spawns.length; s++) {
-      const node = spawns[(startIdx + s) % spawns.length]!;
-      if (this.isNodeAreaClear(node, playerPos, playerVehPos, null, this.config.minSpawnClearance)) {
-        this.spawnAgentAtNode(freeAgent, node, 2.5);
-        return;
+    // Prefer spawns within 90m of controlled focus when world has multi-chunk spawn nodes
+    for (let pass = 0; pass < 2; pass++) {
+      const maxDistSq = pass === 0 ? 90 * 90 : Infinity;
+      for (let s = 0; s < spawns.length; s++) {
+        const node = spawns[(startIdx + s) % spawns.length]!;
+        const dSq =
+          (node.position.x - playerPos.x) * (node.position.x - playerPos.x) +
+          (node.position.z - playerPos.z) * (node.position.z - playerPos.z);
+        if (dSq > maxDistSq) continue;
+        if (this.isNodeAreaClear(node, playerPos, playerVehPos, null, this.config.minSpawnClearance)) {
+          if (this.spawnAgentAtNode(freeAgent, node, 2.5)) {
+            return;
+          }
+        }
       }
     }
   }
@@ -430,6 +477,7 @@ export class TrafficManager {
 
     // 2. Waypoint & intersection right-of-way evaluation
     const target = agent.targetNode;
+    const scopeId = target.chunkId ?? agent.currentNode?.chunkId ?? "district";
     this._toTarget.set(target.position.x - agent.position.x, 0, target.position.z - agent.position.z);
     const distToTarget = this._toTarget.length();
 
@@ -443,7 +491,8 @@ export class TrafficManager {
       const granted = this.intersection.requestIntersectionAccess(
         agent.slot.id,
         intendedLane,
-        target.crosswalkGuardId
+        target.crosswalkGuardId,
+        scopeId
       );
       if (!granted) {
         waitingForIntersection = true;
@@ -453,7 +502,7 @@ export class TrafficManager {
       }
     }
 
-    if (target.crosswalkGuardId && this.intersection.hasPedestrianInCrosswalk(target.crosswalkGuardId)) {
+    if (target.crosswalkGuardId && this.intersection.hasPedestrianInCrosswalk(target.crosswalkGuardId, scopeId)) {
       if (distToTarget < 7.0) {
         waitingForIntersection = true;
         desiredSpeed = distToTarget <= 1.0 ? 0 : Math.min(desiredSpeed, (distToTarget - 0.9) * 1.3);
@@ -471,7 +520,7 @@ export class TrafficManager {
 
     // Track current crosswalk occupancy cleanly while crossing stripes
     const cwId = agent.currentNode?.insideCrosswalkId ?? (distToTarget < 2.2 ? target.insideCrosswalkId : null);
-    this.intersection.markVehicleInCrosswalk(cwId, agent.slot.id);
+    this.intersection.markVehicleInCrosswalk(cwId, agent.slot.id, scopeId);
 
     // 3. Apply obstacle following / braking policy
     let brakingForObstacle = false;
@@ -581,19 +630,27 @@ export class TrafficManager {
     const spawns = this.roadGraph.spawnNodes;
     if (spawns.length > 0) {
       const startIdx = Math.floor(this._rng() * spawns.length);
-      for (let i = 0; i < spawns.length; i++) {
-        const spawn = spawns[(startIdx + i) % spawns.length]!;
-        if (
-          this.isNodeAreaClear(
-            spawn,
-            playerPos,
-            playerVehPos,
-            agent,
-            this.config.minSpawnClearance
-          )
-        ) {
-          this.spawnAgentAtNode(agent, spawn, 3.0);
-          return;
+      for (let pass = 0; pass < 2; pass++) {
+        const maxDistSq = pass === 0 ? 96 * 96 : Infinity;
+        for (let i = 0; i < spawns.length; i++) {
+          const spawn = spawns[(startIdx + i) % spawns.length]!;
+          const dSq =
+            (spawn.position.x - playerPos.x) * (spawn.position.x - playerPos.x) +
+            (spawn.position.z - playerPos.z) * (spawn.position.z - playerPos.z);
+          if (dSq > maxDistSq) continue;
+          if (
+            this.isNodeAreaClear(
+              spawn,
+              playerPos,
+              playerVehPos,
+              agent,
+              this.config.minSpawnClearance
+            )
+          ) {
+            if (this.spawnAgentAtNode(agent, spawn, 3.0)) {
+              return;
+            }
+          }
         }
       }
     }
@@ -602,19 +659,18 @@ export class TrafficManager {
     this.deactivateAgent(agent);
   }
 
-  public getMetrics(): TrafficRuntimeMetrics {
+  public getMetrics(): Readonly<TrafficRuntimeMetrics> {
     let activeCount = 0;
     for (let i = 0; i < this.agents.length; i++) {
       if (this.agents[i]!.active) activeCount++;
     }
-    return {
-      activeCount,
-      desiredCount: this._desiredActiveCount,
-      poolCapacity: this.pool.slots.length,
-      recycleCount: this._recycleCount,
-      lastUpdateMs: this._lastUpdateMs,
-      lastDecisionMs: this._lastDecisionMs,
-    };
+    this._metrics.activeCount = activeCount;
+    this._metrics.desiredCount = this._desiredActiveCount;
+    this._metrics.poolCapacity = this.pool.slots.length;
+    this._metrics.recycleCount = this._recycleCount;
+    this._metrics.lastUpdateMs = this._lastUpdateMs;
+    this._metrics.lastDecisionMs = this._lastDecisionMs;
+    return this._metrics;
   }
 
   public dispose(): void {

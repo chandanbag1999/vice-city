@@ -3,7 +3,7 @@
 > **Document Type:** Technical & Operational Risk Register  
 > **Status:** Active Project Governance  
 > **Repository Location:** `/docs/RISKS.md`  
-> **Last Verified Date:** 2026-12-04  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -67,4 +67,9 @@ Before any 3D model, sound sample, or texture is added to the repository:
 - **RSK-001 & RSK-002 (10-Vehicle / 20-Pedestrian Stress & 600s Soak):** Multi-configuration benchmarks (`762x428` & `1280x720`, WebGPU & WebGL 2) ran at `60.0–60.4 FPS` (`<= 21.2 ms` warmed max frame time, `0.20–0.30 ms` combined AI step). Post-fix 600-second sustained driving + ambient run (`1280x720`) held `60 FPS` across all samples (`0.00–0.40 ms` AI step, `159` continuous recycles, JS heap `24.2 -> 28.2 MB` within cyclic GC band).
 - **RSK-011 / Gridlock Recovery Risk (Mitigated):** Initial 600s testing revealed traffic halting at 144 recycles when fallen dynamic props or queued cars created long non-player lane blockages; adding a `> 12s` non-player stall recycle guard restored uninterrupted 600s traffic circulation (`159` recycles) without relaxing `player` / `player_vehicle` yielding.
 - **Remaining Risks for Phase 6:** Ambient actors use pooled kinematic `ANIMATED` bodies without damage/ragdoll states or global spatial chunk streaming (deferred to Phase 7+); physical iOS/Android browser testing remains `[UNVERIFIED]`.
+
+### Phase 7 Validation (Task 008 — 2026-12-05)
+- **RSK-001 & RSK-008 (600-Second Multi-Block Streaming Soak at 1280×720):** Continuous driving, walking, exiting/entering across districts triggered `393` chunk loads and `378` chunk unloads while holding `60 FPS` (`0.00–0.50 ms` steady streaming step, `3.60–15.30 ms` on explicit teleport flush) and bounded JS heap (`58.6 -> 60.5 MB`, `+1.9 MB` net over 10 minutes).
+- **RSK-008 Cache-Ring Thrashing & Shared Material Bug (Resolved):** Eliminated outer `cheb == 2` eviction/re-queue thrashing via retention-biased cache-slot selection (`retainBonusSq = 16000`), split `ChunkFactory` build stages inside a `2.0 ms` `ChunkScheduler` budget, switched environment/road/prop/chunk disposal to `.dispose(false, false)` so shared `MaterialLibrary` shaders survive chunk unloads cleanly, and converted pooled ambient Havok bodies to active-only allocation.
+- **Remaining Risks for Phase 7:** Because Blender is absent from workstation PATH, loaded GLB assets (`coastal_kiosk.glb`) are clean-room uncompressed binaries; `KHR_texture_basisu` (KTX2) and `EXT_meshopt_compression` remain `[UNVERIFIED]` until Phase 9. Explicit teleport transitions synchronously hydrate neighbor chunks (`3.6–15.3 ms`, ~`70–239 ms` frame spike during teleport). Physical mobile device testing remains `[UNVERIFIED]`.
 

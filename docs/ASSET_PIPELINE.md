@@ -3,8 +3,8 @@
 > **Document Type:** Asset Creation, Optimization & Pipeline Standard  
 > **Status:** `[VERIFIED]` / Project Standard  
 > **Repository Location:** `/docs/ASSET_PIPELINE.md`  
-> **Tools:** Blender 4.x, glTF 2.0, gltfpack, glTF-Transform, Babylon.js  
-> **Last Verified Date:** 2026-11-04  
+> **Tools:** `@babylonjs/loaders` 9.35.0, glTF 2.0 / GLB, Blender 4.x / gltfpack / glTF-Transform (target DCC pipeline)  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -191,9 +191,9 @@ Every asset added to the project must pass validation:
 
 ---
 
-## 10. Phase 2 Procedural Baseline & Subsequent GLB Integration Status
+## 10. Procedural Baseline & Phase 7 Runtime GLB Integration Status
 
-- **Current Implementation Status:** `[VERIFIED]` (Task 003).
-- **Procedural Implementation Rationale:** With Blender DCC not in PATH and `@babylonjs/loaders` uninstalled, the Phase 2 modular city block was constructed procedurally via Babylon.js ES6 primitives (`MeshBuilder`, `PBRMaterial`, `Thin Instances`). This delivered an instant, clean, zero-external-dependency urban test environment running at 60 FPS without bloat.
-- **Metric Verification:** Established standard metric coordinates (1 unit = 1 meter): 72m × 9m avenue, 20m × 8m intersection, 0.18m curbs, 4.0m sidewalks, 12m–16m building footprints.
-- **Remaining GLB Integration Step:** In Phase 7 (Spatial World Streaming) and DCC art production phases, `@babylonjs/loaders` (version `9.35.0`) will be installed to load optimized glTF 2.0 / GLB models compressed with KTX2 textures and Meshopt geometry, smoothly swapping procedural meshes with textured DCC hero assets.
+- **Phase 7 Runtime GLB Loading Status:** `[VERIFIED - DESKTOP]` (Uncompressed clean-room binary GLB; KTX2 & Meshopt `[UNVERIFIED]`).
+- **Implemented Loader & Manifest (`src/assets/`):** Installed `@babylonjs/loaders@9.35.0` and registered `@babylonjs/loaders/glTF/2.0/glTFLoader` alongside `AssetRegistry.ts` and `AssetLoader.ts` (`SceneLoader.LoadAssetContainerAsync` with ref-counted caching, in-flight request deduplication, missing-asset error telemetry, and chunk cancellation token guards).
+- **Verified Original GLB Prop:** `public/assets/props/coastal_kiosk.glb` (`7,560 bytes`, generated deterministically via `scripts/generate-glb-assets.mjs` as an original clean-room uncompressed glTF 2.0 binary) streams dynamically across checker-alternating plaza corners, is reused from cache across chunks, and is verified via HTTP production preview (`GET /assets/props/coastal_kiosk.glb`) and headless Chrome WebGPU/WebGL 2 runs.
+- **Pending Compression & Blender DCC Step:** Because Blender is unavailable on the workstation PATH, Blender-authored character/vehicle swaps and CLI compression (`KHR_texture_basisu` KTX2 + `EXT_meshopt_compression` via `gltfpack`) remain `[UNVERIFIED]` and scheduled for Phase 9.

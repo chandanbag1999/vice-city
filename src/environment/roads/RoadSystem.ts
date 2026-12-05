@@ -399,6 +399,6 @@ export class RoadSystem {
   }
 
   public dispose(): void {
-    this._root.dispose(false, true);
+    this._root.dispose(false, false);
   }
 }

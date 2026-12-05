@@ -14,11 +14,13 @@
     "test:physics": "node scripts/test-physics.mjs",
     "test:vehicle": "node scripts/test-vehicle.mjs",
     "test:traffic": "node scripts/test-traffic.mjs",
-    "test:pedestrians": "node scripts/test-pedestrians.mjs"
+    "test:pedestrians": "node scripts/test-pedestrians.mjs",
+    "test:world": "node scripts/test-world.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.35.0",
-    "@babylonjs/havok": "1.3.14"
+    "@babylonjs/havok": "1.3.14",
+    "@babylonjs/loaders": "9.35.0"
   },
   "devDependencies": {
     "typescript": "7.0.2",

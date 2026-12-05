@@ -3,7 +3,7 @@
 > **Document Type:** Architectural Decision Records (ADRs)  
 > **Status:** Authoritative Decision Log  
 > **Repository Location:** `/docs/DECISIONS.md`  
-> **Last Verified Date:** 2026-12-02  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -20,6 +20,9 @@
 - [ADR-009: Target Hardware Baseline (Lenovo IdeaPad Slim 3i & Mobile Baseline)](#adr-009-target-hardware-baseline-lenovo-ideapad-slim-3i--mobile-baseline)
 - [ADR-010: Persistent AI Memory Protocol via AGENTS.md and brain.md](#adr-010-persistent-ai-memory-protocol-via-agentsmd-and-brainmd)
 - [ADR-011: Havok PhysicsCharacterController with Vertical Curb Step-Assist & Volumetric CameraProbe](#adr-011-havok-physicscharactercontroller-with-vertical-curb-step-assist--volumetric-cameraprobe)
+- [ADR-012: Calibrated 4-Wheel Raycast Suspension & Capsule-Swapped Vehicle Interaction](#adr-012-calibrated-4-wheel-raycast-suspension--capsule-swapped-vehicle-interaction)
+- [ADR-013: Pooled Kinematic Ambient Traffic, Sidewalk Pedestrians & Crosswalk Right-of-Way Coordination (Phase 6)](#adr-013-pooled-kinematic-ambient-traffic-sidewalk-pedestrians--crosswalk-right-of-way-coordination-phase-6)
+- [ADR-014: Budgeted 64m Spatial Chunk Streaming, 3-Tier Visual LOD & Shared Resource Ownership (Phase 7)](#adr-014-budgeted-64m-spatial-chunk-streaming-3-tier-visual-lod--shared-resource-ownership-phase-7)
 
 ---
 
@@ -227,3 +230,19 @@
   - Pre-allocating the 36 pooled `ANIMATED` Havok bodies (`12` traffic + `24` peds) stabilizes runtime body counts at `52 static / 10 dynamic / 37 animated` (`36` when driving) with zero runtime body/mesh allocations during gameplay recycles (`0.20–0.30 ms` combined AI CPU step at `10` cars / `20` peds).
   - Compact single-block lane length constrains safe simultaneous vehicle population; `default (5/10)` and `benchmark (10/20)` enforce `3.6m` cross-lane / `7.5m` same-lane spawn clearances, avoiding opposing-lane overlaps.
   - NPC vehicles and pedestrians do not self-destruct or react with ragdoll physics yet (deferred cleanly to future combat/chaos phases).
+
+---
+
+### ADR-014: Budgeted 64m Spatial Chunk Streaming, 3-Tier Visual LOD & Shared Resource Ownership (Phase 7)
+
+- **Date:** 2026-12-05
+- **Status:** `[VERIFIED - DESKTOP]` / Accepted (Physical Mobile & Blender/KTX2/Meshopt `[UNVERIFIED]`)
+- **Context:** Phase 7 needed to expand the single-block urban district into a connected `6 × 4` (`24`-block, `384m × 256m`) city while preserving 60 FPS, tight JS/VRAM footprint on the 2-core Intel Core i3-1005G1 laptop, continuous Havok physics across chunk boundaries, and existing Phase 2–6 test fixtures.
+- **Options Considered:**
+  1. *Unbounded Async Prefetch + LOD-Coupled Colliders + Per-Chunk Materials:* Preloading every chunk in a 5×5 ring unconditionally, cloning PBR materials per chunk (`dispose(false, true)`), and toggling Havok static colliders with visual LOD switches.
+  2. *Budgeted Sliced Streaming, Shared `ChunkResourceRegistry`, LOD-Independent Colliders & Cache-Ring Retention:* Keep a bounded active zone (`cheb <= 1`, max `9` active) plus top-K hysteresis-retained outer cache (`<= 6` cached -> `<= 15` resident total), build chunk colliders and LOD 0/1/2 roots in `ChunkFactory` slices capped by a `2.0 ms` `ChunkScheduler` budget, centralize shared `MaterialLibrary` and ref-counted `@babylonjs/loaders@9.35.0` GLB containers in `ChunkResourceRegistry` (`dispose(false, false)` on chunk unload), decouple Havok static colliders (`Chunk.colliders`) completely from visual `LODManager` switching, stitch road/sidewalk graphs dynamically (`WorldNavigation`), and maintain `?world=district` for Phase 2–6 single-block assertions.
+- **Decision:** Adopt budgeted 64m sliced spatial streaming (`src/world/`, `src/rendering/`, `src/assets/`), lazy active-only Havok bodies on pooled ambient agents (resolving Task 007 dormant body waste), and coastal `FOGMODE_LINEAR` fog (`135m..245m`).
+- **Consequences:**
+  - Steady continuous driving sustains `60 FPS` with `0.00–0.50 ms` chunk streaming step cost (`393 loads / 378 unloads` in a 600s `1280×720` soak with `+1.9 MB` heap delta) and zero shader re-compiles on unload.
+  - Triangle complexity drops `9,572 -> 1,332 -> 50` tris across `LOD 0 -> 1 -> 2` per baseline chunk while colliders remain 100% continuous.
+  - Because Blender is absent from workstation PATH, `coastal_kiosk.glb` (`7,560 bytes`) is an uncompressed programmatic clean-room glTF 2.0 binary; KTX2 and Meshopt asset compression remain deferred to Phase 9.

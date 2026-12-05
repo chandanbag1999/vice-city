@@ -14,17 +14,18 @@ export interface PooledPedestrianSlot {
   readonly index: number;
   readonly id: string;
   readonly root: TransformNode;
-  readonly body: PhysicsBody;
+  body: PhysicsBody | null;
   readonly model: PedestrianModel;
   readonly heightScale: number;
 }
 
 /**
- * Pre-allocated bounded pool of lightweight kinematic procedural pedestrians with
- * shared Havok capsule collision proxies (CollisionLayers.npc).
+ * Bounded pool of lightweight kinematic procedural pedestrians with active-only
+ * Havok capsule collision proxies (CollisionLayers.npc).
  */
 export class PedestrianPool {
   readonly slots: PooledPedestrianSlot[] = [];
+  private readonly _scene: Scene;
   private readonly _templates: PedestrianVisualTemplates;
   private readonly _sharedCapsule: PhysicsShapeCapsule;
 
@@ -33,6 +34,7 @@ export class PedestrianPool {
     private readonly physics: PhysicsManager,
     config: PedestrianConfig
   ) {
+    this._scene = scene;
     this._templates = new PedestrianVisualTemplates(scene);
 
     // Capsule centered from foot height +0.25 to +1.45 (total height ~1.70m, radius 0.25m)
@@ -56,16 +58,11 @@ export class PedestrianPool {
       const heightScale = 0.94 + ((i % 5) * 0.03);
       const model = new PedestrianModel(scene, root, this._templates, i, heightScale);
 
-      const body = new PhysicsBody(root, PhysicsMotionType.ANIMATED, false, scene);
-      body.shape = this._sharedCapsule;
-      body.setPrestepType(PhysicsPrestepType.ACTION);
-      body.disablePreStep = true;
-
       this.slots.push({
         index: i,
         id: `ped_${i}`,
         root,
-        body,
+        body: null,
         model,
         heightScale,
       });
@@ -74,10 +71,29 @@ export class PedestrianPool {
 
   public activateSlot(slot: PooledPedestrianSlot, pos: Vector3, yaw: number): void {
     slot.root.setEnabled(true);
+    if (!slot.body || slot.body.isDisposed) {
+      slot.root.position.copyFrom(pos);
+      if (!slot.root.rotationQuaternion) {
+        slot.root.rotationQuaternion = Quaternion.Identity();
+      }
+      Quaternion.FromEulerAnglesToRef(0, yaw, 0, slot.root.rotationQuaternion);
+      slot.root.computeWorldMatrix(true);
+
+      const body = new PhysicsBody(slot.root, PhysicsMotionType.ANIMATED, false, this._scene);
+      body.shape = this._sharedCapsule;
+      body.setPrestepType(PhysicsPrestepType.ACTION);
+      body.disablePreStep = true;
+      slot.body = body;
+      return;
+    }
     this.teleportSlot(slot, pos, yaw);
   }
 
   public deactivateSlot(slot: PooledPedestrianSlot): void {
+    if (slot.body && !slot.body.isDisposed) {
+      slot.body.dispose();
+    }
+    slot.body = null;
     slot.root.setEnabled(false);
     slot.root.position.set(0, -160 - slot.index * 3, 0);
     if (!slot.root.rotationQuaternion) {
@@ -85,7 +101,6 @@ export class PedestrianPool {
     } else {
       slot.root.rotationQuaternion.set(0, 0, 0, 1);
     }
-    this.syncBodyTeleport(slot);
   }
 
   public teleportSlot(slot: PooledPedestrianSlot, pos: Vector3, yaw: number): void {
@@ -98,6 +113,7 @@ export class PedestrianPool {
   }
 
   private syncBodyTeleport(slot: PooledPedestrianSlot): void {
+    if (!slot.body || slot.body.isDisposed) return;
     slot.root.computeWorldMatrix(true);
     slot.body.setPrestepType(PhysicsPrestepType.TELEPORT);
     slot.body.disablePreStep = false;
@@ -112,12 +128,17 @@ export class PedestrianPool {
       slot.root.rotationQuaternion = Quaternion.Identity();
     }
     Quaternion.FromEulerAnglesToRef(0, yaw, 0, slot.root.rotationQuaternion);
-    slot.body.setTargetTransform(slot.root.position, slot.root.rotationQuaternion);
+    if (slot.body && !slot.body.isDisposed) {
+      slot.body.setTargetTransform(slot.root.position, slot.root.rotationQuaternion);
+    }
   }
 
   public dispose(): void {
     for (const slot of this.slots) {
-      slot.body.dispose();
+      if (slot.body && !slot.body.isDisposed) {
+        slot.body.dispose();
+      }
+      slot.body = null;
       slot.model.dispose();
       slot.root.dispose();
     }

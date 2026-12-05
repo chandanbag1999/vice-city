@@ -19,17 +19,18 @@ export interface PooledTrafficSlot {
   readonly index: number;
   readonly id: string;
   readonly root: TransformNode;
-  readonly body: PhysicsBody;
+  body: PhysicsBody | null;
   readonly instances: InstancedMesh[];
 }
 
 /**
  * Bounded pre-allocated object pool for ambient kinematic vehicles.
- * Shares base template geometry + a fixed material palette across all pool slots to eliminate
- * mid-run GC spikes and keep GPU draw calls minimal.
+ * Visual template geometry and shared materials are reused across all pool slots,
+ * while Havok PhysicsBody instances exist ONLY while slots are active in simulation.
  */
 export class TrafficVehiclePool {
   readonly slots: PooledTrafficSlot[] = [];
+  private readonly _scene: Scene;
   private readonly _sharedShape: PhysicsShapeBox;
   private readonly _basePaintMeshes: Mesh[] = [];
   private readonly _baseTrimMesh: Mesh;
@@ -41,6 +42,7 @@ export class TrafficVehiclePool {
     private readonly physics: PhysicsManager,
     config: TrafficConfig
   ) {
+    this._scene = scene;
     // Shared materials (created once for entire pool)
     const tireMat = this.makeMat(scene, "trf_tire", "#14161a", 0.88, 0.04);
     const glassMat = this.makeMat(scene, "trf_glass", "#1e293b", 0.14, 0.72);
@@ -140,16 +142,11 @@ export class TrafficVehiclePool {
       trimInst.isPickable = false;
       glassInst.isPickable = false;
 
-      const body = new PhysicsBody(root, PhysicsMotionType.ANIMATED, false, scene);
-      body.shape = this._sharedShape;
-      body.setPrestepType(PhysicsPrestepType.ACTION);
-      body.disablePreStep = true;
-
       this.slots.push({
         index: i,
         id: `trf_${i}`,
         root,
-        body,
+        body: null,
         instances: [paintInst, trimInst, glassInst],
       });
     }
@@ -172,10 +169,29 @@ export class TrafficVehiclePool {
 
   public activateSlot(slot: PooledTrafficSlot, pos: Vector3, yaw: number): void {
     slot.root.setEnabled(true);
+    if (!slot.body || slot.body.isDisposed) {
+      slot.root.position.copyFrom(pos);
+      if (!slot.root.rotationQuaternion) {
+        slot.root.rotationQuaternion = Quaternion.Identity();
+      }
+      Quaternion.FromEulerAnglesToRef(0, yaw, 0, slot.root.rotationQuaternion);
+      slot.root.computeWorldMatrix(true);
+
+      const body = new PhysicsBody(slot.root, PhysicsMotionType.ANIMATED, false, this._scene);
+      body.shape = this._sharedShape;
+      body.setPrestepType(PhysicsPrestepType.ACTION);
+      body.disablePreStep = true;
+      slot.body = body;
+      return;
+    }
     this.teleportSlot(slot, pos, yaw);
   }
 
   public deactivateSlot(slot: PooledTrafficSlot): void {
+    if (slot.body && !slot.body.isDisposed) {
+      slot.body.dispose();
+    }
+    slot.body = null;
     slot.root.setEnabled(false);
     slot.root.position.set(0, -120 - slot.index * 4, 0);
     if (!slot.root.rotationQuaternion) {
@@ -183,7 +199,6 @@ export class TrafficVehiclePool {
     } else {
       slot.root.rotationQuaternion.set(0, 0, 0, 1);
     }
-    this.syncBodyTeleport(slot);
   }
 
   public teleportSlot(slot: PooledTrafficSlot, pos: Vector3, yaw: number): void {
@@ -196,6 +211,7 @@ export class TrafficVehiclePool {
   }
 
   private syncBodyTeleport(slot: PooledTrafficSlot): void {
+    if (!slot.body || slot.body.isDisposed) return;
     slot.root.computeWorldMatrix(true);
     slot.body.setPrestepType(PhysicsPrestepType.TELEPORT);
     slot.body.disablePreStep = false;
@@ -210,12 +226,17 @@ export class TrafficVehiclePool {
       slot.root.rotationQuaternion = Quaternion.Identity();
     }
     Quaternion.FromEulerAnglesToRef(0, yaw, 0, slot.root.rotationQuaternion);
-    slot.body.setTargetTransform(slot.root.position, slot.root.rotationQuaternion);
+    if (slot.body && !slot.body.isDisposed) {
+      slot.body.setTargetTransform(slot.root.position, slot.root.rotationQuaternion);
+    }
   }
 
   public dispose(): void {
     for (const slot of this.slots) {
-      slot.body.dispose();
+      if (slot.body && !slot.body.isDisposed) {
+        slot.body.dispose();
+      }
+      slot.body = null;
       for (const inst of slot.instances) {
         inst.dispose();
       }

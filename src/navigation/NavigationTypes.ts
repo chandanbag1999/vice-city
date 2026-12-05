@@ -8,9 +8,15 @@ export type RoadLaneId =
   | "TURN_N_TO_E"
   | "TURN_S_TO_E"
   | "TURN_W_TO_N"
-  | "TURN_W_TO_S";
+  | "TURN_W_TO_S"
+  | "TURN_GEN";
 
-export type CrosswalkId = "CROSSWALK_SOUTH" | "CROSSWALK_NORTH" | "CROSSWALK_SIDE";
+export type CrosswalkId =
+  | "CROSSWALK_SOUTH"
+  | "CROSSWALK_NORTH"
+  | "CROSSWALK_SIDE"
+  | "CROSSWALK_WEST"
+  | "CROSSWALK_EAST";
 
 export type SidewalkZone =
   | "WEST"
@@ -18,10 +24,12 @@ export type SidewalkZone =
   | "EAST_NORTH"
   | "SIDE_SOUTH"
   | "SIDE_NORTH"
+  | "QUADRANT"
   | "CROSSWALK";
 
 export interface RoadNode {
   readonly id: string;
+  readonly chunkId?: string;
   readonly position: Vector3;
   readonly tangent: Vector3;
   readonly laneId: RoadLaneId;
@@ -47,11 +55,30 @@ export interface CrosswalkZone {
 
 export interface SidewalkNode {
   readonly id: string;
+  readonly chunkId?: string;
   readonly position: Vector3;
   readonly zone: SidewalkZone;
   readonly neighborIds: string[];
   readonly crosswalkId: CrosswalkId | null;
   readonly isSpawn: boolean;
+}
+
+export interface IRoadGraph {
+  readonly nodes: readonly RoadNode[];
+  readonly spawnNodes: readonly RoadNode[];
+  getNode(id: string): RoadNode | undefined;
+  pickNextNode(current: RoadNode, rng: () => number): RoadNode | null;
+}
+
+export interface ISidewalkGraph {
+  readonly nodes: readonly SidewalkNode[];
+  readonly spawnNodes: readonly SidewalkNode[];
+  readonly obstacles: readonly StaticObstacleFootprint[];
+  getNode(id: string): SidewalkNode | undefined;
+  pickNeighbor(current: SidewalkNode, excludeId: string | null, rng: () => number): SidewalkNode | null;
+  isInsideStaticObstacle?(x: number, z: number, margin?: number): boolean;
+  getElevationAt?(x: number, z: number): number;
+  clampToSafeSidewalk?(pos: Vector3): void;
 }
 
 export interface StaticObstacleFootprint {

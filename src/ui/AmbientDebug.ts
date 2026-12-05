@@ -35,7 +35,7 @@ export class AmbientDebug {
     controlsParent: HTMLElement
   ) {
     this._btn.type = "button";
-    this._btn.textContent = "Ambient AI: OFF (F6)";
+    this._btn.textContent = "Navigation Debug: OFF (F6)";
     this._btn.onclick = () => this.toggle();
 
     this._statusEl.className = "physics-debug-status";
@@ -94,9 +94,34 @@ export class AmbientDebug {
   public show(): void {
     if (this._enabled) return;
     this._enabled = true;
-    this._btn.textContent = "Ambient AI: ON (F6)";
+    this._btn.textContent = "Navigation Debug: ON (F6)";
 
-    // 1. Static Road Graph Lines
+    // Static graph geometry rebuilt whenever enabled; refreshes cleanly if dynamic chunks stream
+    this.buildStaticGraphLines();
+    this.syncDynamicLines();
+    this._lastNodeCount = this.ambient.roadGraph.nodes.length + this.ambient.sidewalkGraph.nodes.length;
+    this._observer = this.scene.onBeforeRenderObservable.add(() => {
+      const nodeCount = this.ambient.roadGraph.nodes.length + this.ambient.sidewalkGraph.nodes.length;
+      if (nodeCount !== this._lastNodeCount) {
+        this._lastNodeCount = nodeCount;
+        this.rebuildGraphMeshes();
+      }
+      this.syncDynamicLines();
+    });
+  }
+
+  private _lastNodeCount = 0;
+
+  private rebuildGraphMeshes(): void {
+    this._roadLines?.dispose(false, true);
+    this._roadLines = null;
+    this._sidewalkLines?.dispose(false, true);
+    this._sidewalkLines = null;
+    this.buildStaticGraphLines();
+  }
+
+  private buildStaticGraphLines(): void {
+    // 1. Road Graph Lines
     const roadLines: Vector3[][] = [];
     const roadColors: Color4[][] = [];
     const straightCol = new Color4(0.15, 0.85, 0.98, 1);
@@ -113,14 +138,16 @@ export class AmbientDebug {
         roadColors.push([c, c]);
       }
     }
-    this._roadLines = MeshBuilder.CreateLineSystem(
-      "debug_ambient_road_graph",
-      { lines: roadLines, colors: roadColors },
-      this.scene
-    );
-    this._roadLines.isPickable = false;
+    if (roadLines.length > 0) {
+      this._roadLines = MeshBuilder.CreateLineSystem(
+        "debug_ambient_road_graph",
+        { lines: roadLines, colors: roadColors },
+        this.scene
+      );
+      this._roadLines.isPickable = false;
+    }
 
-    // 2. Static Sidewalk Graph Lines
+    // 2. Sidewalk Graph Lines
     const swLines: Vector3[][] = [];
     const swColors: Color4[][] = [];
     const swCol = new Color4(0.3, 0.95, 0.45, 1);
@@ -139,18 +166,14 @@ export class AmbientDebug {
         swColors.push([swCol, swCol]);
       }
     }
-    this._sidewalkLines = MeshBuilder.CreateLineSystem(
-      "debug_ambient_sidewalk_graph",
-      { lines: swLines, colors: swColors },
-      this.scene
-    );
-    this._sidewalkLines.isPickable = false;
-
-    // 3. Dynamic Crosswalk & Forward Query Lines
-    this.syncDynamicLines();
-    this._observer = this.scene.onBeforeRenderObservable.add(() => {
-      this.syncDynamicLines();
-    });
+    if (swLines.length > 0) {
+      this._sidewalkLines = MeshBuilder.CreateLineSystem(
+        "debug_ambient_sidewalk_graph",
+        { lines: swLines, colors: swColors },
+        this.scene
+      );
+      this._sidewalkLines.isPickable = false;
+    }
   }
 
   private syncDynamicLines(): void {
@@ -227,7 +250,7 @@ export class AmbientDebug {
 
   public hide(): void {
     this._enabled = false;
-    this._btn.textContent = "Ambient AI: OFF (F6)";
+    this._btn.textContent = "Navigation Debug: OFF (F6)";
     if (this._observer) {
       this.scene.onBeforeRenderObservable.remove(this._observer);
       this._observer = null;

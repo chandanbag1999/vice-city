@@ -26,7 +26,11 @@ export class BuildingGenerator {
     this._materials = materials;
   }
 
-  public generate(config: BuildingConfig, parentRoot: TransformNode): TransformNode {
+  public generate(
+    config: BuildingConfig,
+    parentRoot: TransformNode,
+    registerColliders = true
+  ): TransformNode {
     const buildingRoot = new TransformNode(`building_${config.id}`, this._scene);
     buildingRoot.position.copyFrom(config.position);
     if (config.rotationY) {
@@ -54,7 +58,9 @@ export class BuildingGenerator {
     );
     mainShell.position.set(0, totalHeight / 2, 0);
     mainShell.parent = buildingRoot;
-    this.colliders.register(mainShell);
+    if (registerColliders) {
+      this.colliders.register(mainShell);
+    }
     mainShell.parent = null;
     facadeMeshes.push(mainShell);
 

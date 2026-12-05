@@ -34,7 +34,8 @@ export class DynamicPropFactory {
 
   constructor(
     private readonly physics: PhysicsManager,
-    private readonly materials: MaterialLibrary
+    private readonly materials: MaterialLibrary,
+    private readonly plazaOrigin: Vector3 = new Vector3(0, 0, 28.0)
   ) {
     this.reset(false);
   }
@@ -73,15 +74,23 @@ export class DynamicPropFactory {
       }
 
       if (stress) {
-        // 5x5x2 grid centered over the main avenue (X in [-3.0, +2.2], Z in [26.0, 31.2]).
+        // 5x5x2 grid anchored near plazaOrigin
         const col = i % 5;
         const row = Math.floor(i / 5) % 5;
         const layer = Math.floor(i / 25);
-        mesh.position.set(-3.0 + col * 1.3, 2.0 + layer * 1.2, 26.0 + row * 1.3);
+        mesh.position.set(
+          this.plazaOrigin.x - 3.0 + col * 1.3,
+          this.plazaOrigin.y + 2.0 + layer * 1.2,
+          this.plazaOrigin.z - 2.0 + row * 1.3
+        );
       } else {
         const col = i % 3;
         const row = Math.floor(i / 3);
-        mesh.position.set(-2.2 + col * 2.2, 1.5, 28.0 + row * 1.8);
+        mesh.position.set(
+          this.plazaOrigin.x - 2.2 + col * 2.2,
+          this.plazaOrigin.y + 1.5,
+          this.plazaOrigin.z + row * 1.8
+        );
       }
 
       mesh.material = this.materials.get(cfg.materialKey);

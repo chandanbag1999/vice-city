@@ -185,9 +185,10 @@ async function main() {
       expression: `
         (() => {
           const g = window.__game;
-          // Move player to driver door and enter vehicle
+          // Move player cleanly beside vehicle driver door and enter vehicle
           const p = g.player.position.clone();
-          p.set(0.75, 0.2, -3.85);
+          g.vehicles.vehicle.getDriverDoorWorldPositionToRef(p);
+          p.y = 0.2;
           g.player.setPosition(p);
           window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
           setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF', key: 'f', bubbles: true })), 120);
@@ -199,41 +200,59 @@ async function main() {
             }
           };
 
+          const ensureDrivingAt = (wx, wz, yawRad) => {
+            if (!g.interaction.isDriving) {
+              g.teleportControlled(wx, wz);
+              const doorPos = g.player.position.clone();
+              g.vehicles.vehicle.getDriverDoorWorldPositionToRef(doorPos);
+              doorPos.y = 0.2;
+              g.player.setPosition(doorPos);
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+            }
+            const posePos = g.vehicles.vehicle.position.clone();
+            posePos.set(wx, 0.62, wz);
+            g.vehicles.vehicle.resetPose({ position: posePos, yaw: yawRad });
+            g.teleportControlled(wx, wz);
+          };
+
           window.__simInterval = setInterval(() => {
             tick++;
-            const phase = tick % 200; // 20s cycle @ 10 Hz
+            const phase = tick % 240; // 24s cycle @ 10 Hz across multiple streamed blocks
             releaseAll();
-            if (phase < 60) {
-              // Drive forward slalom right
+            if (phase === 1) {
+              ensureDrivingAt(2.15, -13.5, 0);
+            } else if (phase < 55) {
+              // Drive North across chunks (0,0) -> (0,1)
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-              if (phase >= 15 && phase < 40) {
-                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyD', bubbles: true }));
-              }
-            } else if (phase < 120) {
-              // Drive forward slalom left
+            } else if (phase === 55) {
+              ensureDrivingAt(10.0, 61.85, Math.PI / 2);
+            } else if (phase < 130) {
+              // Drive East along cross-avenue through Midtown -> Eastgate (1,1) -> (2,1) -> (3,1)
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-              if (phase >= 70 && phase < 105) {
-                window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', bubbles: true }));
-              }
-            } else if (phase < 150) {
-              // Handbrake + brake to stop
+            } else if (phase < 155) {
+              // Brake and stop inside distant Eastgate block
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
-            } else if (phase === 155) {
-              // Exit vehicle onto street
-              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', bubbles: true }));
-            } else if (phase >= 160 && phase < 175) {
-              // Brief walk while out of vehicle
+            } else if (phase === 160) {
+              // Exit vehicle inside far chunk
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+            } else if (phase >= 165 && phase < 185) {
+              // Walk on foot inside far streamed block
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase === 180) {
-              // Reset pose so player & vehicle stay near avenue corridor and re-enter cleanly
-              g.interaction.resetVehicleAndMode(true);
+            } else if (phase === 190) {
+              // Re-enter car & drive East across West Bay -> Harbor in alternating cycles
               const doorPos = g.player.position.clone();
-              doorPos.set(0.75, 0.2, -3.85);
+              g.vehicles.vehicle.getDriverDoorWorldPositionToRef(doorPos);
+              doorPos.y = 0.2;
               g.player.setPosition(doorPos);
-            } else if (phase === 184) {
-              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', bubbles: true }));
-            } else {
+              window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+            } else if (phase === 196) {
+              if (tick % 480 < 240) {
+                ensureDrivingAt(-120.0, 61.85, Math.PI / 2);
+              } else {
+                ensureDrivingAt(130.15, -56.0, 0);
+              }
+            } else if (phase >= 198 && phase < 236) {
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
             }
           }, 100);
@@ -241,9 +260,9 @@ async function main() {
       `,
     });
 
-    console.log(`\nStarting ${DURATION_SEC}s driving, traffic & pedestrian sampling (samples every 5 seconds):`);
-    console.log("Time (s) | Inst FPS | Avg FPS | Frame ms   | Phys Step | Bodies      | JS Heap | Mode       | Trf/Ped | AI ms (Recyc)");
-    console.log("-------------------------------------------------------------------------------------------------------------------------------");
+    console.log(`\nStarting ${DURATION_SEC}s open-world streaming, driving & AI sampling (samples every 5 seconds):`);
+    console.log("Time (s) | FPS | Avg | Frame ms   | Phys | Bodies      | Heap  | Mode       | Chunk | A/C (L/U) | StrmMs | AI ms");
+    console.log("-----------------------------------------------------------------------------------------------------------------------");
 
     const samples = [];
     const intervalSec = 5;
@@ -258,6 +277,7 @@ async function main() {
             const g = window.__game;
             const vehPos = g?.vehicles?.vehicle?.position;
             const am = g?.ambient?.getMetrics();
+            const sm = g?.chunkManager?.metrics;
             const trfOk = g?.ambient?.traffic?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
             const pedOk = g?.ambient?.pedestrians?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
             const finite = (vehPos ? (Number.isFinite(vehPos.x) && Number.isFinite(vehPos.y) && Number.isFinite(vehPos.z)) : true) && trfOk && pedOk;
@@ -269,9 +289,13 @@ async function main() {
               frameTime: document.getElementById('telemFrameTime')?.textContent ?? 'N/A',
               physStep: document.getElementById('telemPhysicsStep')?.textContent ?? 'N/A',
               bodies: document.getElementById('telemPhysicsBodies')?.textContent ?? 'N/A',
-              vehicle: document.getElementById('telemVehicle')?.textContent ?? 'N/A',
-              trfPed: am ? am.trafficActive + '/' + am.pedActive : 'N/A',
-              aiSummary: am ? am.combinedMs.toFixed(2) + 'ms (' + am.trafficRecycles + ')' : 'N/A',
+              chunkLabel: sm ? sm.currentChunkX + ',' + sm.currentChunkZ : 'N/A',
+              acSummary: sm ? sm.activeCount + '/' + sm.cachedCount + ' (' + sm.totalLoads + '/' + sm.totalUnloads + ')' : 'N/A',
+              streamMs: sm ? sm.lastStreamStepMs.toFixed(2) + 'ms' : 'N/A',
+              loadedTotal: sm ? sm.loadedCount : 0,
+              visitedTotal: sm ? sm.uniqueVisitedCount : 0,
+              unloadsTotal: sm ? sm.totalUnloads : 0,
+              aiSummary: am ? am.combinedMs.toFixed(2) + 'ms' : 'N/A',
               finite,
               heapMb: memoryMb
             };
@@ -284,7 +308,7 @@ async function main() {
       if (!s.finite) throw new Error(`Non-finite simulation coordinates at ${elapsed}s`);
       samples.push({ elapsed, ...s });
       console.log(
-        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(8)} | ${String(s.fpsAvg).padStart(7)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(9)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(7)} | ${String(s.mode).padStart(10)} | ${String(s.trfPed).padStart(7)} | ${s.aiSummary}`
+        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(3)} | ${String(s.fpsAvg).padStart(3)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(4)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(5)} | ${String(s.mode).padStart(10)} | ${String(s.chunkLabel).padStart(5)} | ${String(s.acSummary).padStart(11)} | ${String(s.streamMs).padStart(6)} | ${s.aiSummary}`
       );
     }
 
@@ -319,6 +343,13 @@ async function main() {
     if (avgFpsValues.length === 0 || avgFpsValues.some((fps) => fps < 30)) {
       throw new Error(`FPS dropped below 30 during sustained test: ${JSON.stringify(avgFpsValues)}`);
     }
+    const lastSample = samples[samples.length - 1];
+    if (lastSample && (lastSample.visitedTotal < 3 || lastSample.unloadsTotal < 1 || lastSample.loadedTotal > 16)) {
+      throw new Error(`Streaming invariants failed in sustained test: ${JSON.stringify(lastSample)}`);
+    }
+    console.log(
+      `Open-world sustained summary: visited=${lastSample?.visitedTotal ?? 0}/24 blocks, unloads=${lastSample?.unloadsTotal ?? 0}, resident=${lastSample?.loadedTotal ?? 0}`
+    );
   } finally {
     try {
       execSync(`taskkill /F /T /PID ${chromeProc.pid}`, { stdio: "ignore" });

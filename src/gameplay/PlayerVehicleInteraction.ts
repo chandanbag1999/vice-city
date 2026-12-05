@@ -28,6 +28,7 @@ export class PlayerVehicleInteraction {
   private _statusBannerTimer = 0;
   private _statusBannerText: string | null = null;
   private _canEnter = false;
+  private _onBeforeReset?: (x: number, z: number) => void;
 
   private readonly _exitCapsuleShape: PhysicsShapeCapsule;
   private readonly _proximityQuery: IPhysicsShapeProximityCastQuery;
@@ -274,10 +275,15 @@ export class PlayerVehicleInteraction {
     this._statusBannerTimer = durationSec;
   }
 
+  public setBeforeResetCallback(cb: (x: number, z: number) => void): void {
+    this._onBeforeReset = cb;
+  }
+
   public resetVehicleAndMode(placePlayerOnFoot = false): void {
+    const vPos = this.vehicles.vehicle.config.spawnPose.position;
+    this._onBeforeReset?.(vPos.x, vPos.z);
     if (placePlayerOnFoot && this._mode === "DRIVING") {
       this._mode = "EXITING_VEHICLE";
-      const vPos = this.vehicles.vehicle.config.spawnPose.position;
       this.player.setCollisionActive(true, new Vector3(vPos.x - 2.1, 0.2, vPos.z));
       this.inputService.setControlMode("ON_FOOT");
       this.onFootCamera.resetToAnchor(this.player.position, 0, 0.28);

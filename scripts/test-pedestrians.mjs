@@ -97,7 +97,7 @@ async function runBackendSuite(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&world=district` });
 
     let ready = false;
     for (let i = 0; i < 80; i++) {
@@ -312,34 +312,41 @@ async function runBackendSuite(fallback, cdpPort) {
         finalMinDist,
       });
 
-      // 5. Pool recycling / scalability parity (0 <-> 10 <-> 20 <-> 0)
+      // 5. Pool recycling / scalability parity (0 <-> 10 <-> 20 <-> 0; active-only Havok bodies!)
       const preBodyTotal = g.physics.getBodyCounts().total;
       g.ambient.setPopulations(10, 20, 99);
       step(60);
-      const peakMetrics = g.ambient.getMetrics();
+      const peakMetrics = { ...g.ambient.getMetrics() };
+      const peakBodyTotal = g.physics.getBodyCounts().total;
       g.ambient.setPopulations(0, 0);
       step(5);
-      const zeroMetrics = g.ambient.getMetrics();
+      const zeroMetrics = { ...g.ambient.getMetrics() };
       const postBodyTotal = g.physics.getBodyCounts().total;
       assert(
-        "benchmark pool scaling & clean deactivation parity",
+        "benchmark pool scaling & zero dormant ambient Havok bodies",
         peakMetrics.trafficActive === 10 &&
           peakMetrics.pedActive === 20 &&
           zeroMetrics.trafficActive === 0 &&
           zeroMetrics.pedActive === 0 &&
-          preBodyTotal === postBodyTotal,
-        { peakMetrics, zeroMetrics, preBodyTotal, postBodyTotal }
+          postBodyTotal === 63 &&
+          peakBodyTotal === 63 + 30,
+        { peakMetrics, zeroMetrics, preBodyTotal, peakBodyTotal, postBodyTotal }
       );
 
-      // Reset cleanly and check full scene dispose/recreate parity
+      // Restore default populations and check full scene dispose/recreate parity
+      g.ambient.setPopulations(5, 10, 20260701);
+      step(5);
+      const countsBeforeRecreate = { ...g.physics.getBodyCounts() };
       g.dispose();
       const second = await g.recreateScene();
       const secondCounts = { ...second.physics.getBodyCounts() };
       second.dispose();
       assert(
         "repeated scene disposal restores exact Havok body count",
-        secondCounts.total === preBodyTotal,
-        { preBodyTotal, secondCounts }
+        secondCounts.total === countsBeforeRecreate.total &&
+          secondCounts.staticCount === countsBeforeRecreate.staticCount &&
+          secondCounts.animatedCount === countsBeforeRecreate.animatedCount,
+        { countsBeforeRecreate, secondCounts }
       );
 
       return results;
@@ -393,7 +400,7 @@ async function runBenchmarksAndScreenshots(fallback, width, height, cdpPort, cap
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&world=district` });
 
     let ready = false;
     for (let i = 0; i < 80; i++) {

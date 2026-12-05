@@ -1,7 +1,6 @@
 import { Scene } from "@babylonjs/core/scene";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { createSeededRng, SidewalkNode } from "../navigation/NavigationTypes";
-import { SidewalkGraph } from "../navigation/SidewalkGraph";
+import { createSeededRng, ISidewalkGraph, SidewalkNode } from "../navigation/NavigationTypes";
 import { PhysicsManager } from "../physics/PhysicsManager";
 import { IntersectionController } from "../traffic/IntersectionController";
 import { PedestrianObstacleQuery } from "../traffic/TrafficManager";
@@ -42,11 +41,19 @@ export class PedestrianManager {
   private readonly _steerDir = new Vector3();
   private readonly _avoidVec = new Vector3();
   private readonly _obstacleQueries: PedestrianObstacleQuery[] = [];
+  private readonly _metrics: PedestrianRuntimeMetrics = {
+    activeCount: 0,
+    desiredCount: 0,
+    poolCapacity: 0,
+    crossingCount: 0,
+    lastUpdateMs: 0,
+    lastDecisionMs: 0,
+  };
 
   constructor(
     scene: Scene,
     physics: PhysicsManager,
-    private readonly sidewalkGraph: SidewalkGraph,
+    private readonly sidewalkGraph: ISidewalkGraph,
     private readonly intersection: IntersectionController,
     config: Partial<PedestrianConfig> = {},
     seed = 20260702
@@ -133,31 +140,57 @@ export class PedestrianManager {
     this.pool.deactivateSlot(agent.slot);
   }
 
-  private spawnAtLeastCrowdedNode(agent: PedestrianAgent, hintIdx = 0): void {
+  public handleChunkUnloaded(chunkId: string): void {
+    for (let i = 0; i < this.agents.length; i++) {
+      const agent = this.agents[i]!;
+      if (!agent.active) continue;
+      if (agent.currentNode?.chunkId === chunkId || agent.targetNode?.chunkId === chunkId) {
+        this.deactivateAgent(agent);
+      }
+    }
+  }
+
+  private spawnAtLeastCrowdedNode(
+    agent: PedestrianAgent,
+    hintIdx = 0,
+    focusX = 0,
+    focusZ = 0
+  ): void {
     const spawns = this.sidewalkGraph.spawnNodes;
     if (spawns.length === 0) return;
 
-    // Pick candidate node with largest nearest-neighbor gap
+    // Pick candidate node with largest nearest-neighbor gap (biased near active focus when multi-chunk)
     let bestNode = spawns[hintIdx % spawns.length]!;
     let bestScore = -1;
 
-    for (let i = 0; i < spawns.length; i++) {
-      const cand = spawns[(hintIdx + i) % spawns.length]!;
-      let minDistSq = 9999;
-      for (let j = 0; j < this.agents.length; j++) {
-        const other = this.agents[j]!;
-        if (!other.active) continue;
-        const dx = other.position.x - cand.position.x;
-        const dz = other.position.z - cand.position.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < minDistSq) minDistSq = dSq;
+    const maxPreferredSq = 88 * 88;
+    for (let pass = 0; pass < 2; pass++) {
+      const limitSq = pass === 0 ? maxPreferredSq : Infinity;
+      let foundInPass = false;
+      for (let i = 0; i < spawns.length; i++) {
+        const cand = spawns[(hintIdx + i) % spawns.length]!;
+        const fDx = cand.position.x - focusX;
+        const fDz = cand.position.z - focusZ;
+        if (fDx * fDx + fDz * fDz > limitSq) continue;
+        foundInPass = true;
+
+        let minDistSq = 9999;
+        for (let j = 0; j < this.agents.length; j++) {
+          const other = this.agents[j]!;
+          if (!other.active) continue;
+          const dx = other.position.x - cand.position.x;
+          const dz = other.position.z - cand.position.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < minDistSq) minDistSq = dSq;
+        }
+        // Small seeded jitter when nodes tie so reuse distributes cleanly
+        const score = minDistSq + this._rng() * 0.8;
+        if (score > bestScore) {
+          bestScore = score;
+          bestNode = cand;
+        }
       }
-      // Small seeded jitter when nodes tie so reuse distributes cleanly
-      const score = minDistSq + this._rng() * 0.8;
-      if (score > bestScore) {
-        bestScore = score;
-        bestNode = cand;
-      }
+      if (foundInPass) break;
     }
 
     const next = this.sidewalkGraph.pickNeighbor(bestNode, null, this._rng) ?? bestNode;
@@ -197,6 +230,23 @@ export class PedestrianManager {
 
     // Advance cursor for staggered destination / recovery heuristics (~4-5 Hz per agent)
     this._decisionCursor = (this._decisionCursor + 1) % 3;
+
+    // Refill any active slots freed by unloaded chunks around current controlled entity focus
+    let activeCount = 0;
+    for (let i = 0; i < this.agents.length; i++) {
+      if (this.agents[i]!.active) activeCount++;
+    }
+    if (activeCount < this._desiredActiveCount && this.sidewalkGraph.spawnNodes.length > 0) {
+      const focusX = isPlayerOnFoot ? playerPos.x : playerVehPos.x;
+      const focusZ = isPlayerOnFoot ? playerPos.z : playerVehPos.z;
+      for (let i = 0; i < this.agents.length && activeCount < this._desiredActiveCount; i++) {
+        const agent = this.agents[i]!;
+        if (!agent.active) {
+          this.spawnAtLeastCrowdedNode(agent, i, focusX, focusZ);
+          activeCount++;
+        }
+      }
+    }
 
     for (let i = 0; i < this.agents.length; i++) {
       const agent = this.agents[i]!;
@@ -260,6 +310,7 @@ export class PedestrianManager {
     }
 
     const target = agent.targetNode;
+    const scopeId = target.chunkId ?? agent.currentNode?.chunkId ?? "district";
     const enteringCrosswalk =
       target.zone === "CROSSWALK" && agent.currentNode?.zone !== "CROSSWALK";
     const currentlyCrossing =
@@ -278,7 +329,8 @@ export class PedestrianManager {
         const canCross = this.intersection.canPedestrianCross(
           target.crosswalkId,
           playerVehPos,
-          playerVehSpeed
+          playerVehSpeed,
+          scopeId
         );
         if (!canCross) {
           agent.state = "WAITING_AT_CROSSWALK";
@@ -312,7 +364,7 @@ export class PedestrianManager {
         // Granted! Claim crosswalk occupancy until reaching opposite sidewalk
         agent.crosswalkWaitTimer = 0;
         agent.activeCrosswalkId = target.crosswalkId;
-        this.intersection.markPedestrianInCrosswalk(target.crosswalkId, agent.slot.id);
+        this.intersection.markPedestrianInCrosswalk(target.crosswalkId, agent.slot.id, scopeId);
       }
     }
 
@@ -504,6 +556,9 @@ export class PedestrianManager {
   }
 
   private computeGroundElevation(x: number, z: number): number {
+    if (this.sidewalkGraph.getElevationAt) {
+      return this.sidewalkGraph.getElevationAt(x, z);
+    }
     const onWest = x >= -8.5 && x <= -4.5 && z >= -36 && z <= 36;
     const onEastSouth = x >= 4.5 && x <= 8.5 && z >= -36 && z <= 4.0;
     const onEastNorth = x >= 4.5 && x <= 8.5 && z >= 12.0 && z <= 36;
@@ -513,6 +568,10 @@ export class PedestrianManager {
   }
 
   private clampToSafeSidewalkBounds(pos: Vector3): void {
+    if (this.sidewalkGraph.clampToSafeSidewalk) {
+      this.sidewalkGraph.clampToSafeSidewalk(pos);
+      return;
+    }
     // Keep sidewalk pedestrians from spilling out onto main avenue asphalt [-4.5, 4.5]
     if (pos.x < -4.4 && pos.x > -4.85) {
       pos.x = -4.85;
@@ -525,7 +584,7 @@ export class PedestrianManager {
     }
   }
 
-  public getMetrics(): PedestrianRuntimeMetrics {
+  public getMetrics(): Readonly<PedestrianRuntimeMetrics> {
     let activeCount = 0;
     let crossingCount = 0;
     for (let i = 0; i < this.agents.length; i++) {
@@ -534,14 +593,13 @@ export class PedestrianManager {
       activeCount++;
       if (a.state === "CROSSING" || a.activeCrosswalkId !== null) crossingCount++;
     }
-    return {
-      activeCount,
-      desiredCount: this._desiredActiveCount,
-      poolCapacity: this.pool.slots.length,
-      crossingCount,
-      lastUpdateMs: this._lastUpdateMs,
-      lastDecisionMs: this._lastDecisionMs,
-    };
+    this._metrics.activeCount = activeCount;
+    this._metrics.desiredCount = this._desiredActiveCount;
+    this._metrics.poolCapacity = this.pool.slots.length;
+    this._metrics.crossingCount = crossingCount;
+    this._metrics.lastUpdateMs = this._lastUpdateMs;
+    this._metrics.lastDecisionMs = this._lastDecisionMs;
+    return this._metrics;
   }
 
   public dispose(): void {

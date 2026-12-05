@@ -54,6 +54,11 @@ export class Telemetry {
   private _pedAiMs = 0;
   private _ambientTotalMs = 0;
 
+  // World streaming & LOD telemetry
+  private _streamSummary = "Legacy District";
+  private _streamTiming = "--";
+  private _geomMemorySummary = "--";
+
   constructor(
     container: HTMLElement,
     engine: AbstractEngine,
@@ -135,6 +140,18 @@ export class Telemetry {
         <span class="telemetry-value" id="telemAmbientTiming">--</span>
       </div>
       <div class="telemetry-row">
+        <span class="telemetry-label">World / Chunks:</span>
+        <span class="telemetry-value" id="telemStreaming">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Stream (Step / Vis):</span>
+        <span class="telemetry-value" id="telemStreamTiming">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">Est. Geo / Tris:</span>
+        <span class="telemetry-value" id="telemGeomMem">--</span>
+      </div>
+      <div class="telemetry-row">
         <span class="telemetry-label">JS Heap:</span>
         <span class="telemetry-value" id="telemJsHeap">--</span>
       </div>
@@ -208,6 +225,9 @@ export class Telemetry {
     const trafficCountEl = document.getElementById("telemTrafficCount");
     const pedCountEl = document.getElementById("telemPedCount");
     const ambientTimingEl = document.getElementById("telemAmbientTiming");
+    const streamingEl = document.getElementById("telemStreaming");
+    const streamTimingEl = document.getElementById("telemStreamTiming");
+    const geomMemEl = document.getElementById("telemGeomMem");
     const jsHeapEl = document.getElementById("telemJsHeap");
     const vehicleEl = document.getElementById("telemVehicle");
     const resolutionEl = document.getElementById("telemResolution");
@@ -272,6 +292,9 @@ export class Telemetry {
     if (ambientTimingEl) {
       ambientTimingEl.textContent = `${this._trafficAiMs.toFixed(2)} / ${this._pedAiMs.toFixed(2)} / ${this._ambientTotalMs.toFixed(2)} ms`;
     }
+    if (streamingEl) streamingEl.textContent = this._streamSummary;
+    if (streamTimingEl) streamTimingEl.textContent = this._streamTiming;
+    if (geomMemEl) geomMemEl.textContent = this._geomMemorySummary;
     if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
     if (vehicleEl) {
       vehicleEl.textContent = `${this._vehicleSpeedKmh.toFixed(1)} km/h | ${this._groundedWheels}/4`;
@@ -331,6 +354,16 @@ export class Telemetry {
     this._trafficAiMs = trafficAiMs;
     this._pedAiMs = pedAiMs;
     this._ambientTotalMs = ambientTotalMs;
+  }
+
+  public updateStreaming(
+    summary: string,
+    timing: string,
+    geomMemSummary: string
+  ): void {
+    this._streamSummary = summary;
+    this._streamTiming = timing;
+    this._geomMemorySummary = geomMemSummary;
   }
 
   public setStatus(status: string): void {

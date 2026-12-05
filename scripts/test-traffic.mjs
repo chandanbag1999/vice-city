@@ -97,7 +97,7 @@ async function runBackendSuite(fallback, cdpPort) {
         source: "Object.defineProperty(navigator,'gpu',{get:()=>undefined})",
       });
     }
-    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test` });
+    await client.send("Page.navigate", { url: `http://localhost:${PORT}/?test&world=district` });
 
     let ready = false;
     for (let i = 0; i < 80; i++) {
@@ -358,7 +358,8 @@ async function runBackendSuite(fallback, cdpPort) {
         { playerCarZ: g.vehicles.vehicle.position.z, ambientZ: blockerCar.position.z }
       );
 
-      // Reset to on-foot cleanly
+      // Reset to on-foot and clear manual blocker car cleanly
+      g.ambient.setPopulations(0, 0);
       g.interaction.resetVehicleAndMode(true);
       g.player.setPosition(v(0, 0.2, -10));
       step(10);
@@ -391,9 +392,11 @@ async function runBackendSuite(fallback, cdpPort) {
         g.ambientDebug.isEnabled ||
         Boolean(g.scene.getMeshByName("debug_ambient_road_graph")) ||
         Boolean(g.scene.getMeshByName("debug_ambient_queries"));
-      assert("F6 ambient debug toggle & clean disposal", debugOn && !debugOff, { debugOn, debugOff });
+      assert("F6 navigation debug toggle & clean disposal", debugOn && !debugOff, { debugOn, debugOff });
 
-      // Cleanup check via recreateScene
+      // Reset to initial default population before checking recreate parity
+      g.ambient.setPopulations(5, 10, 20260701);
+      step(5);
       const countsBefore = { ...g.physics.getBodyCounts() };
       g.dispose();
       const second = await g.recreateScene();

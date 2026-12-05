@@ -15,6 +15,7 @@ export class EnvironmentManager {
   private readonly _scene: Scene;
   private readonly _root: TransformNode;
   private readonly _materials: MaterialLibrary;
+  private readonly _ownsMaterials: boolean;
   private readonly _roads: RoadSystem;
   private readonly _buildingGenerator: BuildingGenerator;
   private readonly _buildingsRoot: TransformNode;
@@ -22,13 +23,14 @@ export class EnvironmentManager {
 
   readonly colliders: StaticColliderFactory;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, sharedMaterials?: MaterialLibrary) {
     this.colliders = new StaticColliderFactory(scene);
     this._scene = scene;
     this._root = new TransformNode("city_environment_root", this._scene);
 
     // 1. Shared PBR Material Library
-    this._materials = new MaterialLibrary(this._scene);
+    this._ownsMaterials = !sharedMaterials;
+    this._materials = sharedMaterials ?? new MaterialLibrary(this._scene);
 
     // 2. Road System (Avenue, T-Intersection, Sidewalks, Curbs, Markings)
     this._roads = new RoadSystem(this._scene, this._materials, this.colliders);
@@ -65,8 +67,10 @@ export class EnvironmentManager {
     this.colliders.dispose();
     this._props.dispose();
     this._roads.dispose();
-    this._buildingsRoot.dispose(false, true);
-    this._root.dispose(false, true);
-    this._materials.dispose();
+    this._buildingsRoot.dispose(false, false);
+    this._root.dispose(false, false);
+    if (this._ownsMaterials) {
+      this._materials.dispose();
+    }
   }
 }

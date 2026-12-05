@@ -92,6 +92,15 @@ async function bootstrap(): Promise<void> {
         typeof current.interaction.stepSubstep
       >[1];
       current.interaction.stepSubstep(dt, inputState);
+
+      if (current.chunkManager) {
+        if (current.interaction.isDriving) {
+          current.chunkManager.boundary.clampToWorldBounds(current.vehicles.vehicle.position);
+        } else {
+          current.chunkManager.boundary.clampToWorldBounds(current.player.position);
+        }
+      }
+
       current.ambient.step(
         dt,
         current.player.position,
@@ -117,14 +126,26 @@ async function bootstrap(): Promise<void> {
       if (!engine || suspended || disposed) return;
       const dt = engine.getDeltaTime() / 1000;
 
+      // 1. Sample normalized input & latch discrete edge actions
       current.input.update(Math.min(dt, 0.1));
       const inputState = current.input.getState();
       current.interaction.captureFrameInput(inputState);
 
+      // 2. Update spatial streaming & LODs outside active Havok step based on actual controlled entity
+      if (current.chunkManager) {
+        const focusPos = current.interaction.isDriving
+          ? current.vehicles.vehicle.position
+          : current.player.position;
+        current.chunkManager.update(focusPos.x, focusPos.z, dt);
+      }
+
+      // 3. Advance single-owner fixed 60 Hz simulation (Player/Vehicle, Ambient AI, Havok step)
       current.physics.advance(dt, stepSimulation);
 
+      // 4. Synchronize visual transforms & active camera rig
       current.interaction.updateVisualsAndCamera(dt, inputState);
 
+      // 5. Update throttled telemetry metrics without allocations
       const playerState = current.player.getRuntimeState();
       const vehicleState = current.vehicles.runtimeState;
       const bodyCounts = current.physics.getBodyCounts();
@@ -159,6 +180,16 @@ async function bootstrap(): Promise<void> {
         ambientMetrics.pedMs,
         ambientMetrics.combinedMs
       );
+      if (current.chunkManager) {
+        const sm = current.chunkManager.metrics;
+        telemetry?.updateStreaming(
+          `(${sm.currentChunkX},${sm.currentChunkZ}) A:${sm.activeCount} C:${sm.cachedCount} Q:${sm.queuedCount} LOD:${sm.lod0Count}/${sm.lod1Count}/${sm.lod2Count}`,
+          `${sm.lastStreamStepMs.toFixed(2)}ms | ${sm.uniqueVisitedCount}/${sm.totalDefinedChunks}`,
+          `${(sm.estimatedGeometryKb / 1024).toFixed(1)} MB | ${sm.activeTrianglesApprox} tris`
+        );
+      } else {
+        telemetry?.updateStreaming("Legacy District", "N/A", "Fixed District");
+      }
 
       current.scene.render();
     });

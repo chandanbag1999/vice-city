@@ -83,6 +83,9 @@ Vice-City/
 ├── vite.config.ts             # Vite development & build configuration
 │
 ├── src/                       # TypeScript engine and gameplay source
+│   ├── assets/                # Runtime glTF 2.0 / GLB manifest & ref-counted cache
+│   │   ├── AssetLoader.ts     # Ref-counted AssetContainer cache & deduplicated GLB loads
+│   │   └── AssetRegistry.ts   # Versioned asset manifest (coastal_kiosk.glb)
 │   ├── camera/                # Third-person on-foot & vehicle follow cameras
 │   │   ├── CameraConfig.ts    # On-foot camera parameters (distance, damping, cushions)
 │   │   ├── ThirdPersonCamera.ts # Spherical orbit & post-damping Havok probe clamping
@@ -131,6 +134,9 @@ Vice-City/
 │   │   ├── PlayerConfig.ts    # Character capsule & movement constants
 │   │   ├── PlayerController.ts# PhysicsCharacterController wrapper & 7-state FSM
 │   │   └── PlayerState.ts     # Movement state enum (IDLE, WALK, RUN, SPRINT, JUMP, FALL, LAND)
+│   ├── rendering/             # Multi-tier LOD selection & atmospheric distance fog
+│   │   ├── DistanceFog.ts     # Coastal linear fog masking far chunk boundaries
+│   │   └── LODManager.ts      # Hysteresis-based LOD 0/1/2 selector (decoupled from colliders)
 │   ├── scene/                 # Scene creation & geometry management
 │   │   ├── createCityScene.ts # Controllable city block + Havok physics + vehicle + ambient assembly
 │   │   └── createTestScene.ts # 3D geometric test environment & orbit camera
@@ -143,10 +149,11 @@ Vice-City/
 │   │   ├── TrafficManager.ts  # Lane-aware spawn/despawn recycling & traffic stepping
 │   │   └── TrafficVehiclePool.ts # 12-slot pre-allocated sedan pool with ANIMATED Havok bodies
 │   ├── ui/                    # UI & diagnostic telemetry
-│   │   ├── AmbientDebug.ts    # Optional F6 debug overlay (road/sidewalk graphs, headings, zones)
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, physics/AI ms, heap, player/vehicle)
+│   │   ├── AmbientDebug.ts    # Optional F6 navigation debug overlay (dynamically updates on stream)
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, streaming, LOD, AI, heap)
 │   │   ├── VehicleHUD.ts      # Speedometer (km/h), gear, grounded wheels & entry/exit prompts
-│   │   └── VirtualJoystick.ts # Responsive floating thumbstick & mode-aware driving overlay
+│   │   ├── VirtualJoystick.ts # Responsive floating thumbstick & mode-aware driving overlay
+│   │   └── WorldDebug.ts      # Optional F7 spatial chunk borders & streaming state inspector
 │   ├── vehicles/              # Raycast suspension passenger vehicle subsystem
 │   │   ├── RaycastSuspension.ts # 4-wheel raycast spring-damper solver (-14 m/s² calibrated)
 │   │   ├── VehicleConfig.ts   # Tuned chassis mass, Havok unit-mass inertia, tire & suspension tuning
@@ -155,6 +162,19 @@ Vice-City/
 │   │   ├── VehicleManager.ts  # Substep stepping, visual wheel sync, out-of-world & spawn reset
 │   │   ├── VehicleModel.ts    # Original retro procedural passenger coupe with spinning/steering wheels
 │   │   └── VehicleTypes.ts    # Vehicle config, wheel & runtime telemetry types
+│   ├── world/                 # Budgeted 64m spatial chunk streaming & cross-chunk navigation
+│   │   ├── ChunkCoordinates.ts # World <-> 64m grid coordinate & seed hash helpers
+│   │   ├── ChunkDescriptor.ts # Deterministic procedural layout descriptors (buildings/props/GLB)
+│   │   ├── ChunkFactory.ts    # Sliced multi-stage LOD 0/1/2 builder & Havok static colliders
+│   │   ├── ChunkManager.ts    # Active/cached ring orchestration, hysteresis & safety hydration
+│   │   ├── ChunkResourceRegistry.ts # Shared MaterialLibrary & AssetLoader lifetime owner
+│   │   ├── ChunkScheduler.ts  # 2.0 ms budgeted incremental queue, cancellation & retry handling
+│   │   ├── WorldBoundary.ts   # Finite 384m x 256m world clamp helpers
+│   │   ├── WorldChunk.ts      # Stateful container (UNLOADED..ACTIVE..UNLOADING) & generation token
+│   │   ├── WorldConfig.ts     # 6x4 world grid, LOD distances, cache caps & fog parameters
+│   │   ├── WorldLayout.ts     # Connected multi-district layout & road-arm connectivity
+│   │   ├── WorldNavigation.ts # Dynamic cross-chunk stitched road & sidewalk graphs
+│   │   └── WorldTypes.ts      # World streaming config, state & metrics schemas
 │   ├── vite-env.d.ts          # Vite client asset type definitions (WASM ?url imports)
 │   └── main.ts                # Application bootstrap & lifecycle handling
 │
@@ -183,7 +203,7 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 6: Ambient Traffic & Pedestrian AI `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and sustained soak verified; physical mobile device testing `[UNVERIFIED]`). Both WebGPU primary rendering and WebGL 2 fallback run at 60 FPS in headless Chrome with pooled right-hand ambient vehicles (`5` default / `10` stress / `12` pool), pooled walking sidewalk pedestrians (`10` default / `20` stress / `24` pool), T-intersection & crosswalk yielding, player physics collisions, and an optional `F6` navigation debug overlay.
+> **Phase 7: Spatial World Streaming & LOD Management `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and 600s soak verified; Blender DCC, KTX2/Meshopt, and physical mobile device testing `[UNVERIFIED]`). Default startup loads a `6 × 4` (`384m × 256m`) streamed coastal city (`?world=district` preserves the Phase 2–6 single-block test fixture) with radius-1 active chunks (`<= 9`), bounded outer cache (`<= 6` -> `<= 15` resident), 3-tier LOD (`LOD 0/1/2`) decoupled from Havok static colliders, coastal `DistanceFog`, shared `@babylonjs/loaders@9.35.0` GLB props (`coastal_kiosk.glb`), dynamic cross-chunk navigation, and `F7` streaming debug visualization.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
@@ -191,7 +211,8 @@ Vice-City/
   - **On Foot:** `W / A / S / D` move, `Shift` sprint (up to `8.8 m/s`), `Space` jump, `F` enter nearby vehicle
   - **Driving:** `W / S` or `Up / Down` throttle / brake / reverse, `A / D` or `Left / Right` steer, `Space` handbrake, `F` exit vehicle (when speed ≤ 2.5 m/s), `R` reset overturned/stuck vehicle
   - **F4 (or Debug Panel):** Toggle Havok colliders, player capsule, vehicle suspension rays, contact markers, and center-of-mass inspector (`OFF` by default)
-  - **F6 (or Debug Panel):** Toggle ambient navigation graphs (road lanes, sidewalks, crosswalks, intersection zone, forward headings, AI queries — `OFF` by default)
+  - **F6 (or Debug Panel):** Toggle navigation debug overlay (`OFF` by default; refreshes dynamically across streamed chunks)
+  - **F7 (or Debug Panel):** Toggle spatial chunk boundaries & streaming metrics overlay (`OFF` by default)
   - **Mouse / Esc:** Spherical orbit camera look / release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
   - **On Foot:** Floating bottom-left thumbstick, right-half swipe camera orbit, `RUN`, `JUMP`, and contextual `DRIVE` button
@@ -233,7 +254,10 @@ pnpm run test:traffic
 # Run automated pedestrian AI, crosswalk & multi-config benchmark suite (WebGPU & WebGL 2)
 pnpm run test:pedestrians
 
-# Run sustained driving, physics & ambient AI profiling test (default 60s; supports SUSTAINED_SECONDS=600)
+# Run automated spatial world streaming, 3-LOD, fog & GLB suite (WebGPU & WebGL 2 + benchmarks)
+pnpm run test:world
+
+# Run sustained driving, open-world streaming & ambient AI profiling test (default 60s; supports SUSTAINED_SECONDS=600)
 pnpm run test:sustained
 ```
 

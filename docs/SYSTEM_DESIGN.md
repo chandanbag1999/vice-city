@@ -3,7 +3,7 @@
 > **Document Type:** Detailed System Design  
 > **Status:** `[VERIFIED]` for Phase 1–4 subsystems (desktop/simulated touch); `[PROPOSED]` for subsequent phases  
 > **Target Subsystems:** Locomotion, Physics, Camera, Vehicles, Traffic, NPC AI, Streaming, Audio, UI  
-> **Last Verified Date:** 2026-12-02  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -185,24 +185,30 @@ Coordinates narrative progression, checkpoint triggers, timed challenges, delive
 ## 7. World Streaming & Spatial Chunk Manager (`SYS-WRD`)
 
 ### 7.1 Responsibility
-Partitions the open-world map into modular spatial chunks (provisional hypothesis: **64m × 64m `[PROPOSED]`**), loading geometry, collision, and props asynchronously based on player position, and unloading distant chunks to respect browser memory limits. Actual chunk dimensions will be calibrated during Phase 7 streaming tests.
+Partitions the open-world city into `6 × 4` (**24 × 64m × 64m = 384m × 256m `[VERIFIED - DESKTOP]`**) deterministic spatial chunks, building geometry, LOD hierarchies, and Havok static colliders incrementally inside a `2.0 ms` `ChunkScheduler` budget based on controlled entity coordinates, while unloading distant chunks and re-despawning/refilling ambient AI agents cleanly. Legacy `?world=district` preserves the single-block fixture.
 
 ### 7.2 Chunk Lifecycle
 ```mermaid
 stateDiagram-v2
-    [*] --> Unloaded
-    Unloaded --> Loading: Distance < LoadRadius (128m)
-    Loading --> ActiveLOD0: Load Complete & Distance < 64m
-    Loading --> ActiveLOD1: Load Complete & Distance >= 64m
-    ActiveLOD0 --> ActiveLOD1: Player moves away (Distance >= 64m)
-    ActiveLOD1 --> ActiveLOD0: Player approaches (Distance < 64m)
-    ActiveLOD1 --> Disposing: Distance > UnloadRadius (192m)
-    Disposing --> Unloaded: Meshes & Textures Cleanly Disposed
+    [*] --> UNLOADED
+    UNLOADED --> QUEUED: Inside active or cache ring
+    QUEUED --> LOADING: Promoted into active slice slot
+    QUEUED --> UNLOADED: Left cache radius (generation++)
+    LOADING --> UNLOADED: Left cache radius / cancelled
+    LOADING --> FAILED: Build threw error (retried <= maxRetries)
+    LOADING --> READY: Sliced ChunkFactory build complete
+    READY --> ACTIVE: Within cheb <= 1 (WorldNavigation attached)
+    READY --> CACHED: Outer ring (demoted to LOD 2)
+    ACTIVE --> CACHED: Hysteresis boundary crossed
+    CACHED --> ACTIVE: Re-entered cheb <= 1
+    ACTIVE --> UNLOADING: Beyond unload hysteresis
+    CACHED --> UNLOADING: Evicted / beyond unload hysteresis
+    UNLOADING --> UNLOADED: dispose(false, false) + colliders disposed
 ```
 
 ### 7.3 Memory Conservation
-- Never keep more than 9 active chunks loaded simultaneously.
-- When disposing a chunk, invoke `mesh.dispose(false, true)` to purge index buffers, vertex buffers, and unshared materials from GPU memory.
+- Cap concurrent resident chunks strictly (`<= 9` active + `<= 6` outer cached = `<= 15` resident total) via predictive retention-biased selection (`retainBonusSq = 16000`).
+- Invoke `.dispose(false, false)` on chunk roots so shared `MaterialLibrary` shaders and ref-counted GLB `AssetContainer` templates stored in `ChunkResourceRegistry` are never destroyed when individual chunks unload.
 
 ---
 
@@ -215,7 +221,7 @@ Drives atmospheric immersion: procedural skybox, directional sunlight rotation, 
 - **Primary Directional Light:** Simulates the Sun and Moon. Rotates 360° over a configurable day length (e.g., 20 minutes real-time).
 - **Cascaded Shadow Map (CSM):** Active only on desktop high-performance tier; disabled or clamped to 1 cascade on mobile.
 - **Hemispheric Ambient Light:** Soft sky/ground ambient fill with colors shifting from warm sunrise amber to midday blue to deep indigo night.
-- **Fog:** Linear exponential fog (`scene.fogMode = Scene.FOGMODE_EXP2`) hiding chunk streaming boundaries at distances beyond 200m.
+- **Fog:** Coastal linear fog (`Scene.FOGMODE_LINEAR`, `fogStart = 135m`, `fogEnd = 245m`, matching sky/horizon palette `(0.62, 0.76, 0.92)`) configured in `src/rendering/DistanceFog.ts` to blend distant `LOD 2` chunk silhouettes smoothly into the horizon without heavy post-process passes (`camera.maxZ = 320m`).
 
 ---
 

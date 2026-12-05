@@ -322,6 +322,15 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
     });
     await delay(400);
 
+    const settledEval = await client.send("Runtime.evaluate", {
+      expression: `({
+        fpsInstant: document.getElementById('telemFpsCurrent')?.textContent ?? 'N/A',
+        fpsRolling60: document.getElementById('telemFpsAvg')?.textContent ?? 'N/A'
+      })`,
+      returnByValue: true,
+    });
+    const settledFps = settledEval.result.value;
+
     const screenshotDir = "screenshots";
     if (!fs.existsSync(screenshotDir)) {
       fs.mkdirSync(screenshotDir, { recursive: true });
@@ -339,8 +348,8 @@ async function runTest(testName, disableGpu = false, cdpPort = 9222) {
 
     client.close();
 
-    const fpsInstantNum = parseInt(initialMetrics.fpsInstant, 10);
-    const fpsAvgNum = parseInt(initialMetrics.fpsRolling60, 10);
+    const fpsInstantNum = parseInt(settledFps.fpsInstant, 10);
+    const fpsAvgNum = parseInt(settledFps.fpsRolling60, 10);
     if (fpsInstantNum < 30) {
       throw new Error(`Instant FPS too low: ${fpsInstantNum}`);
     }

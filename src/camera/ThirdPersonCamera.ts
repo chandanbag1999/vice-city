@@ -42,7 +42,7 @@ export class ThirdPersonCamera {
     this._camera = new TargetCamera("playerThirdPersonCamera", new Vector3(0, 3, -5), this._scene);
     this._camera.fov = this._config.fov;
     this._camera.minZ = 0.15; // Small near clipping plane
-    this._camera.maxZ = 250.0;
+    this._camera.maxZ = 320.0;
 
   }
 

@@ -4,7 +4,7 @@
 > **Status:** Core, Environment, Input, Cameras, Player, Havok Physics V2 & Drivable Vehicle `[VERIFIED]` / Downstream Subsystems `[PROPOSED]`  
 > **Target Platform:** Web (Desktop & Mobile)  
 > **Primary Technologies:** TypeScript, Babylon.js (`9.35.0`), WebGPU / WebGL 2, Havok Physics V2 (`1.3.14`)  
-> **Last Verified Date:** 2026-12-03  
+> **Last Verified Date:** 2026-12-05  
 
 ---
 
@@ -278,25 +278,25 @@ export interface IGameEntity {
 
 ---
 
-## 9. World Organization & Spatial Chunk Streaming (Hypothesis Baseline)
+## 9. World Organization & Spatial Chunk Streaming (`[VERIFIED - DESKTOP]`)
 
-To evaluate stable performance within an 8 GB shared-memory envelope, the urban environment is provisionally modeled as an infinite or bounded 2D spatial grid:
+The open-world environment runs as a connected `6 × 4` (`24`-chunk, `384m × 256m`) spatial grid managed by `ChunkManager`, `ChunkScheduler`, `ChunkFactory`, `ChunkResourceRegistry`, and `LODManager` (`?world=district` preserves the Phase 2–6 compact single-block fixture):
 
 ```mermaid
 graph TD
-    PlayerPos["Player Coordinates (X, Z)"] --> ChunkCoord["Grid Hash: (X // 64, Z // 64)"]
-    ChunkCoord --> GridMgr[Spatial Chunk Manager]
-    GridMgr --> ActiveRing["Active Ring (Radius 1: 3x3 Chunks Loaded & Visible)"]
-    GridMgr --> BufferRing["Cache Ring (Radius 2: 5x5 Chunks Geometry Cached in Memory)"]
-    GridMgr --> UnloadZone["Distant Ring (Radius > 2: Geometry & Textures Disposed)"]
+    PlayerPos["Controlled Entity Coordinates (X, Z)"] --> ChunkCoord["Grid Hash: floor((X + 32) / 64), floor((Z + 32) / 64)"]
+    ChunkCoord --> GridMgr[ChunkManager]
+    GridMgr --> ActiveRing["Active Ring (Radius 1: up to 9 Chunks ACTIVE + Stitched Nav)"]
+    GridMgr --> BufferRing["Cache Ring (Top-6 Retained Outer Slots, Demoted to LOD 2)"]
+    GridMgr --> UnloadZone["Distant Ring (Chunks Disposed with dispose(false, false))"]
 ```
 
-- **Chunk Size Hypothesis:** **64m × 64m per block `[PROPOSED]`**. This chunk dimension is an initial working hypothesis subject to empirical streaming and memory benchmarks in Phase 7.
-- **LOD Strategy (Proposed):**
-  - **LOD 0 (Near, 0–60m):** High-detail buildings with door/window geometry, street furniture, active physics colliders.
-  - **LOD 1 (Medium, 60–150m):** Simplified building facades, simplified materials, colliders disabled.
-  - **LOD 2 (Far, 150m–300m):** Single combined low-poly billboard / box impostors.
-- **Mesh Instancing:** Repetitive elements (palm trees, street lights, trash bins, modular road tiles) use Babylon.js `Thin Instances` or `Mesh.createInstance` to combine hundreds of objects into single draw calls (targeting **< 150 draw calls per frame `[PROPOSED]`** pending measurement).
+- **Verified Chunk Grid:** **64m × 64m per block `[VERIFIED - DESKTOP]`** with `2.0 ms` `ChunkScheduler` frame budget, stale `generation` token cancellation, and closed perimeter walls.
+- **Verified 3-Tier Visual LOD Strategy (`LODManager`):**
+  - **LOD 0 (`< 66–74m`):** Modular buildings with shopfronts/awnings/balconies/rooftops, striped crosswalks, lane dashes, benches, bins, signs, planters, thin-instanced trees/lamps, and shared GLB kiosk (`9,572` tris baseline).
+  - **LOD 1 (`66–152m`):** Simplified 2-box building shell + cap, merged road/sidewalk slabs, low-poly tree & lamp post thin instances (`1,332` tris baseline — 7.2× reduction).
+  - **LOD 2 (`> 138–152m`):** Minimal distant silhouette boxes & ground slab (`50` tris baseline — >190× reduction).
+  - **Collider Decoupling:** Havok static colliders live independently on `WorldChunk.colliders` and stay continuously active for the `3×3` local neighborhood regardless of visual LOD transitions.
 
 ---
 
@@ -304,9 +304,9 @@ graph TD
 
 WebGPU and WebGL GPU buffers must be explicitly released:
 
-1. **Asset Disposal:** When a chunk is unloaded:
+1. **Asset Disposal:** When a chunk is unloaded, chunk-owned nodes dispose mesh geometry ONLY while shared `MaterialLibrary` shaders and cached GLB `AssetContainer`s remain alive on `ChunkResourceRegistry`:
    ```typescript
-   mesh.dispose(false, true); // Dispose mesh geometry and child materials
+   root.dispose(false, false); // Dispose chunk geometry while preserving shared materials
    ```
 2. **Texture Unloading:** Inactive textures call `texture.dispose()` to immediately free GPU memory.
 3. **Scratch Vector Allocation:** In-loop allocations are strictly forbidden:

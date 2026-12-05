@@ -29,7 +29,7 @@ export class WorldDebug {
     controlsParent: HTMLElement
   ) {
     this._btn.type = "button";
-    this._btn.textContent = "World Streaming: OFF (F7)";
+    this._btn.textContent = "World Debug: OFF (F7)";
     this._btn.disabled = !this.chunkManager;
     this._btn.onclick = () => this.toggle();
 
@@ -87,7 +87,7 @@ export class WorldDebug {
   public show(): void {
     if (this._enabled || !this.chunkManager) return;
     this._enabled = true;
-    this._btn.textContent = "World Streaming: ON (F7)";
+    this._btn.textContent = "World Debug: ON (F7)";
     this.syncBorders();
     this._observer = this.scene.onBeforeRenderObservable.add(() => {
       this.syncBorders();
@@ -147,7 +147,7 @@ export class WorldDebug {
 
   public hide(): void {
     this._enabled = false;
-    this._btn.textContent = "World Streaming: OFF (F7)";
+    this._btn.textContent = "World Debug: OFF (F7)";
     if (this._observer) {
       this.scene.onBeforeRenderObservable.remove(this._observer);
       this._observer = null;

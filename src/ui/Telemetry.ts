@@ -38,6 +38,11 @@ export class Telemetry {
   private _controlMode = "ON_FOOT";
   private _vehicleSpeedKmh = 0;
   private _groundedWheels = 0;
+  private _lastDomVehicleMode = "";
+  private _lastDomVehicleSpeedKmh = -1;
+  private _lastDomGroundedWheels = -1;
+  private _controlModeEl: HTMLElement | null = null;
+  private _vehicleEl: HTMLElement | null = null;
 
   // Runtime physics & ambient telemetry
   private _physicsStaticBodies = 0;
@@ -58,6 +63,7 @@ export class Telemetry {
   private _streamSummary = "Legacy District";
   private _streamTiming = "--";
   private _geomMemorySummary = "--";
+  private _wasmHeapMb: number | null = null;
 
   constructor(
     container: HTMLElement,
@@ -74,8 +80,10 @@ export class Telemetry {
     this._frameTimeHistory = new Float32Array(this._historySize);
 
     this.renderInitialUI();
+    this._controlModeEl = document.getElementById("telemControlMode");
+    this._vehicleEl = document.getElementById("telemVehicle");
     this.attachRenderObserver();
-    this.startUpdating(250);
+    this.startUpdating(150);
   }
 
   private renderInitialUI(): void {
@@ -150,6 +158,10 @@ export class Telemetry {
       <div class="telemetry-row">
         <span class="telemetry-label">Est. Geo / Tris:</span>
         <span class="telemetry-value" id="telemGeomMem">--</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="telemetry-label">WASM Heap:</span>
+        <span class="telemetry-value" id="telemWasmHeap">--</span>
       </div>
       <div class="telemetry-row">
         <span class="telemetry-label">JS Heap:</span>
@@ -228,6 +240,7 @@ export class Telemetry {
     const streamingEl = document.getElementById("telemStreaming");
     const streamTimingEl = document.getElementById("telemStreamTiming");
     const geomMemEl = document.getElementById("telemGeomMem");
+    const wasmHeapEl = document.getElementById("telemWasmHeap");
     const jsHeapEl = document.getElementById("telemJsHeap");
     const vehicleEl = document.getElementById("telemVehicle");
     const resolutionEl = document.getElementById("telemResolution");
@@ -295,9 +308,12 @@ export class Telemetry {
     if (streamingEl) streamingEl.textContent = this._streamSummary;
     if (streamTimingEl) streamTimingEl.textContent = this._streamTiming;
     if (geomMemEl) geomMemEl.textContent = this._geomMemorySummary;
+    if (wasmHeapEl) {
+      wasmHeapEl.textContent = this._wasmHeapMb !== null ? `${this._wasmHeapMb.toFixed(1)} MB` : "N/A";
+    }
     if (jsHeapEl) jsHeapEl.textContent = jsHeapText;
     if (vehicleEl) {
-      vehicleEl.textContent = `${this._vehicleSpeedKmh.toFixed(1)} km/h | ${this._groundedWheels}/4`;
+      this.syncVehicleDom(controlModeEl, vehicleEl);
     }
     if (resolutionEl) resolutionEl.textContent = `${this._canvas.width}×${this._canvas.height}`;
     if (dprEl) dprEl.textContent = window.devicePixelRatio.toFixed(2);
@@ -320,6 +336,26 @@ export class Telemetry {
     this._controlMode = mode;
     this._vehicleSpeedKmh = speedKmh;
     this._groundedWheels = groundedWheels;
+    if (
+      mode !== this._lastDomVehicleMode ||
+      groundedWheels !== this._lastDomGroundedWheels ||
+      Math.abs(speedKmh - this._lastDomVehicleSpeedKmh) >= 0.5 ||
+      (speedKmh === 0 && this._lastDomVehicleSpeedKmh !== 0)
+    ) {
+      this.syncVehicleDom(this._controlModeEl, this._vehicleEl);
+    }
+  }
+
+  private syncVehicleDom(modeEl: HTMLElement | null, vehicleEl: HTMLElement | null): void {
+    if (modeEl && this._controlMode !== this._lastDomVehicleMode) {
+      modeEl.textContent = this._controlMode;
+    }
+    if (vehicleEl) {
+      vehicleEl.textContent = `${Math.max(0, this._vehicleSpeedKmh).toFixed(1)} km/h | ${this._groundedWheels}/4`;
+    }
+    this._lastDomVehicleMode = this._controlMode;
+    this._lastDomVehicleSpeedKmh = this._vehicleSpeedKmh;
+    this._lastDomGroundedWheels = this._groundedWheels;
   }
 
   public updatePhysics(
@@ -359,11 +395,13 @@ export class Telemetry {
   public updateStreaming(
     summary: string,
     timing: string,
-    geomMemSummary: string
+    geomMemSummary: string,
+    wasmHeapMb: number | null = null
   ): void {
     this._streamSummary = summary;
     this._streamTiming = timing;
     this._geomMemorySummary = geomMemSummary;
+    this._wasmHeapMb = wasmHeapMb;
   }
 
   public setStatus(status: string): void {

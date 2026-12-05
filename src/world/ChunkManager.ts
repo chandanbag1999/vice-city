@@ -1,4 +1,5 @@
 import { Scene } from "@babylonjs/core/scene";
+import { WebGPUCacheBindGroups } from "@babylonjs/core/Engines/WebGPU/webgpuCacheBindGroups";
 import { LODManager } from "../rendering/LODManager";
 import { DistanceFog } from "../rendering/DistanceFog";
 import {
@@ -20,6 +21,8 @@ import { WorldChunk } from "./WorldChunk";
 export interface ChunkNavigationHooks {
   onChunkActivate(chunk: WorldChunk): void;
   onChunkDeactivate(chunk: WorldChunk): void;
+  onChunkResidentReady?(chunk: WorldChunk): void;
+  onChunkWillUnload?(chunk: WorldChunk): void;
 }
 
 /**
@@ -40,8 +43,11 @@ export class ChunkManager {
   private readonly _scratchCoord = { x: 0, z: 0 };
   private _lastFocusX = 0;
   private _lastFocusZ = 0;
+  private _unloadPruneCounter = 0;
   private _disposed = false;
   private _navHooks: ChunkNavigationHooks | null = null;
+  private _drivingUrgentFlushes = 0;
+  private _lastNavMs = 0;
 
   readonly metrics: WorldStreamingMetrics = {
     currentChunkId: "chunk_0_0",
@@ -66,13 +72,17 @@ export class ChunkManager {
     lastActivationMs: 0,
     lastDisposalMs: 0,
     lastStreamStepMs: 0,
+    lastFlushUrgentMs: 0,
+    lastNavMs: 0,
+    urgentFlushCount: 0,
+    drivingUrgentFlushes: 0,
     residentStaticBodies: 0,
     estimatedGeometryKb: 0,
     activeTrianglesApprox: 0,
   };
 
   constructor(
-    scene: Scene,
+    private readonly _scene: Scene,
     private readonly resources: ChunkResourceRegistry,
     readonly config: WorldConfig = DEFAULT_WORLD_CONFIG,
     initialFocusX = 0,
@@ -87,10 +97,10 @@ export class ChunkManager {
     this.metrics.totalDefinedChunks = this.chunksById.size;
     this.metrics.lastGenerationMs = performance.now() - genStart;
 
-    this.factory = new ChunkFactory(scene, resources, config);
+    this.factory = new ChunkFactory(this._scene, resources, config);
     this.lodManager = new LODManager(config);
     this.boundary = new WorldBoundary(config);
-    this.fog = new DistanceFog(scene, config.fogStartMeters, config.fogEndMeters);
+    this.fog = new DistanceFog(this._scene, config.fogStartMeters, config.fogEndMeters);
 
     this.scheduler = new ChunkScheduler(
       this.factory,
@@ -133,7 +143,7 @@ export class ChunkManager {
         this.activateChunk(chunk, 0);
       } else if (warmCacheRing && dist <= this.config.cacheRadiusChunks && this._cacheRingCandidates.length < this.config.maxCachedChunks) {
         this._cacheRingCandidates.push(chunk);
-        this.scheduler.enqueueLoad(chunk);
+        this.scheduler.enqueueLoad(chunk, 1);
       }
     }
     this._cacheRingCandidates.length = 0;
@@ -186,11 +196,13 @@ export class ChunkManager {
 
       if (cheb <= this.config.activeRadiusChunks) {
         if (chunk.state === "UNLOADED") {
-          this.scheduler.enqueueLoad(chunk);
+          this.scheduler.enqueueLoad(chunk, 0);
         } else if (chunk.state === "READY" || chunk.state === "CACHED") {
           this.activateChunk(chunk, chunk.activeLod);
         } else if (chunk.state === "UNLOADING") {
-          this.scheduler.enqueueLoad(chunk);
+          this.scheduler.enqueueLoad(chunk, 0);
+        } else if (chunk.state === "QUEUED" || chunk.state === "LOADING") {
+          chunk.priorityTier = 0;
         }
       } else if (cheb <= this.config.cacheRadiusChunks) {
         if (chunk.state === "ACTIVE") {
@@ -241,7 +253,7 @@ export class ChunkManager {
       const c = this._cacheRingCandidates[i]!;
       if (i < cacheTargetCount) {
         if (c.state === "UNLOADED" || c.state === "UNLOADING") {
-          this.scheduler.enqueueLoad(c);
+          this.scheduler.enqueueLoad(c, 1);
         }
       } else {
         if (c.state === "CACHED") {
@@ -252,16 +264,17 @@ export class ChunkManager {
       }
     }
 
-    // Guarantee physics readiness if controlled entity nears an unready active neighbor
+    // Emergency safety fallback only if vehicle nears an unready neighbor border (< 3.8m before crossing)
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const nb = this.chunksById.get(chunkIdFromCoord(center.x + dx, center.z + dz));
         if (!nb) continue;
         if (!nb.hasPhysicsReady) {
           const edgeDist = Math.hypot(nb.descriptor.bounds.originX - focusX, nb.descriptor.bounds.originZ - focusZ);
-          if (edgeDist < this.config.chunkSize * 0.72) {
+          if (edgeDist < this.config.chunkSize * 0.56) {
             this.scheduler.flushUrgent(nb);
             this.activateChunk(nb, 0);
+            this._drivingUrgentFlushes++;
           }
         }
       }
@@ -273,6 +286,7 @@ export class ChunkManager {
   }
 
   private handleChunkReady(chunk: WorldChunk): void {
+    this._navHooks?.onChunkResidentReady?.(chunk);
     const center = this._scratchCoord;
     const cheb = chebyshevChunkDistance(chunk.descriptor.coord.x, chunk.descriptor.coord.z, center.x, center.z);
     if (cheb <= this.config.activeRadiusChunks) {
@@ -288,7 +302,9 @@ export class ChunkManager {
     chunk.lastTouchedMs = performance.now();
     chunk.applyLod(initialLod);
     if (this._navHooks && !chunk.navRegistered) {
+      const t0 = performance.now();
       this._navHooks.onChunkActivate(chunk);
+      this._lastNavMs = performance.now() - t0;
       chunk.navRegistered = true;
     }
   }
@@ -299,15 +315,28 @@ export class ChunkManager {
     chunk.lastTouchedMs = performance.now();
     chunk.applyLod(2);
     if (this._navHooks && chunk.navRegistered) {
+      const t0 = performance.now();
       this._navHooks.onChunkDeactivate(chunk);
+      this._lastNavMs = performance.now() - t0;
       chunk.navRegistered = false;
     }
   }
 
   private handleChunkUnloading(chunk: WorldChunk): void {
+    this._navHooks?.onChunkWillUnload?.(chunk);
     if (this._navHooks && chunk.navRegistered) {
+      const t0 = performance.now();
       this._navHooks.onChunkDeactivate(chunk);
+      this._lastNavMs = performance.now() - t0;
       chunk.navRegistered = false;
+    }
+    this._unloadPruneCounter++;
+    if (this._unloadPruneCounter >= 10) {
+      this._unloadPruneCounter = 0;
+      if (this._scene.getEngine().name === "WebGPU") {
+        // Babylon WebGPU static bind-group cache retains disposed chunk UBO IDs unless reset periodically
+        WebGPUCacheBindGroups.ResetCache();
+      }
     }
   }
 
@@ -368,6 +397,10 @@ export class ChunkManager {
     this.metrics.lastActivationMs = schedStats.lastActivationMs;
     this.metrics.lastDisposalMs = schedStats.lastDisposalMs;
     this.metrics.lastStreamStepMs = streamWorkMs > 0 ? streamWorkMs : totalMs;
+    this.metrics.lastFlushUrgentMs = schedStats.lastFlushMs;
+    this.metrics.lastNavMs = this._lastNavMs;
+    this.metrics.urgentFlushCount = schedStats.urgentFlushes;
+    this.metrics.drivingUrgentFlushes = this._drivingUrgentFlushes;
     this.metrics.residentStaticBodies = staticBodies;
     this.metrics.estimatedGeometryKb = lodStats.estimatedGeometryKb;
     this.metrics.activeTrianglesApprox = lodStats.activeTrianglesApprox;
@@ -388,5 +421,8 @@ export class ChunkManager {
     }
     this.chunksById.clear();
     this.fog.dispose();
+    if (this._scene.getEngine().name === "WebGPU") {
+      WebGPUCacheBindGroups.ResetCache();
+    }
   }
 }

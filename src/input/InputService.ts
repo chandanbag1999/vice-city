@@ -58,6 +58,10 @@ export class InputService {
     this._touch.setVehiclePromptVisible(visible);
   }
 
+  public setMissionPromptVisible(visible: boolean): void {
+    this._touch.setMissionPromptVisible(visible);
+  }
+
   public update(deltaTime: number): void {
     this._keyboardMouse.update(deltaTime);
     this._gamepad.update(deltaTime);

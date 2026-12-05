@@ -8,10 +8,12 @@ export interface SchedulerStepStats {
   lastStepMs: number;
   lastActivationMs: number;
   lastDisposalMs: number;
+  lastFlushMs: number;
   queuedCount: number;
   loadingCount: number;
   loadsCompleted: number;
   unloadsCompleted: number;
+  urgentFlushes: number;
 }
 
 /**
@@ -29,10 +31,12 @@ export class ChunkScheduler {
     lastStepMs: 0,
     lastActivationMs: 0,
     lastDisposalMs: 0,
+    lastFlushMs: 0,
     queuedCount: 0,
     loadingCount: 0,
     loadsCompleted: 0,
     unloadsCompleted: 0,
+    urgentFlushes: 0,
   };
 
   constructor(
@@ -42,8 +46,9 @@ export class ChunkScheduler {
     private readonly onChunkUnloading: (chunk: WorldChunk) => void
   ) {}
 
-  public enqueueLoad(chunk: WorldChunk): void {
+  public enqueueLoad(chunk: WorldChunk, priorityTier = 1): void {
     if (this._disposed) return;
+    chunk.priorityTier = Math.min(chunk.priorityTier, priorityTier);
     if (chunk.state === "FAILED" && chunk.retries >= this.config.maxRetries) {
       return;
     }
@@ -52,6 +57,7 @@ export class ChunkScheduler {
       chunk.state === "LOADING" ||
       chunk.isResident
     ) {
+      if (priorityTier < chunk.priorityTier) chunk.priorityTier = priorityTier;
       return;
     }
 
@@ -66,6 +72,7 @@ export class ChunkScheduler {
       }
     }
 
+    chunk.priorityTier = priorityTier;
     chunk.state = "QUEUED";
     chunk.lastError = null;
     if (!this._loadQueue.includes(chunk)) {
@@ -125,27 +132,45 @@ export class ChunkScheduler {
 
     this.stats.workedSteps = 0;
 
-    // 1. Prioritize pending load queue by predicted lookahead distance
+    // 1. Prioritize pending load queue by active tier first, then predicted lookahead distance
+    const lookX = focusX + headingX * 16.0;
+    const lookZ = focusZ + headingZ * 16.0;
+    const comparePriority = (a: WorldChunk, b: WorldChunk): number => {
+      if (a.priorityTier !== b.priorityTier) {
+        return a.priorityTier - b.priorityTier;
+      }
+      const da = chunkCenterDistanceSq(a.descriptor.coord.x, a.descriptor.coord.z, lookX, lookZ, this.config.chunkSize);
+      const db = chunkCenterDistanceSq(b.descriptor.coord.x, b.descriptor.coord.z, lookX, lookZ, this.config.chunkSize);
+      return da - db;
+    };
     if (this._loadQueue.length > 1) {
-      const lookX = focusX + headingX * 24.0;
-      const lookZ = focusZ + headingZ * 24.0;
-      this._loadQueue.sort((a, b) => {
-        const da = chunkCenterDistanceSq(a.descriptor.coord.x, a.descriptor.coord.z, lookX, lookZ, this.config.chunkSize);
-        const db = chunkCenterDistanceSq(b.descriptor.coord.x, b.descriptor.coord.z, lookX, lookZ, this.config.chunkSize);
-        return da - db;
-      });
+      this._loadQueue.sort(comparePriority);
     }
 
-    // 2. Promote queued chunks into active loading slots
+    // 2. Promote queued chunks into active loading slots (preempt outer-ring cache loads if an active chunk needs a slot)
+    if (this._loadQueue.length > 0 && this._loadQueue[0]!.priorityTier === 0 && this._activeLoads.length >= this.config.maxConcurrentLoads) {
+      const preemptIdx = this._activeLoads.findIndex((c) => c.priorityTier > 0);
+      if (preemptIdx !== -1) {
+        const preempted = this._activeLoads.splice(preemptIdx, 1)[0]!;
+        preempted.state = "QUEUED";
+        this._loadQueue.push(preempted);
+        this._loadQueue.sort(comparePriority);
+      }
+    }
     while (
       this._activeLoads.length < this.config.maxConcurrentLoads &&
       this._loadQueue.length > 0
     ) {
       const next = this._loadQueue.shift()!;
       if (next.state !== "QUEUED") continue;
-      next.state = "LOADING";
-      next.buildCursor = 0;
+      if (next.state === "QUEUED") {
+        // Keep existing partial buildCursor when resuming a preempted chunk
+        next.state = "LOADING";
+      }
       this._activeLoads.push(next);
+    }
+    if (this._activeLoads.length > 1) {
+      this._activeLoads.sort(comparePriority);
     }
 
     // 3. Process unloading queue first to free GPU/Havok slots safely
@@ -189,7 +214,6 @@ export class ChunkScheduler {
             const promoted = this._loadQueue.shift()!;
             if (promoted.state === "QUEUED") {
               promoted.state = "LOADING";
-              promoted.buildCursor = 0;
               this._activeLoads.push(promoted);
             }
           }
@@ -221,6 +245,7 @@ export class ChunkScheduler {
 
   public flushUrgent(chunk: WorldChunk): void {
     if (this._disposed || chunk.isResident) return;
+    const flushStart = performance.now();
     if (chunk.state === "UNLOADED") {
       chunk.state = "LOADING";
       chunk.buildCursor = 0;
@@ -228,17 +253,18 @@ export class ChunkScheduler {
       const qIdx = this._loadQueue.indexOf(chunk);
       if (qIdx !== -1) this._loadQueue.splice(qIdx, 1);
       chunk.state = "LOADING";
-      chunk.buildCursor = 0;
     }
     if (chunk.state === "LOADING") {
       while (!this.factory.advanceBuildStep(chunk)) {
-        // Finish all stages synchronously for immediate traversal safety
+        // Finish all remaining stages synchronously for immediate traversal safety
       }
       const lIdx = this._activeLoads.indexOf(chunk);
       if (lIdx !== -1) this._activeLoads.splice(lIdx, 1);
       chunk.state = "READY";
       this.onChunkReady(chunk);
       this.stats.loadsCompleted++;
+      this.stats.urgentFlushes++;
+      this.stats.lastFlushMs = performance.now() - flushStart;
     }
   }
 

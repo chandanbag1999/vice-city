@@ -168,17 +168,19 @@ export interface IInteractable {
 
 ---
 
-## 6. Mission & Objective System (`SYS-MIS`)
+## 6. Mission & Objective System (`SYS-MIS`) `[VERIFIED - DESKTOP]`
 
 ### 6.1 Responsibility
-Coordinates narrative progression, checkpoint triggers, timed challenges, delivery runs, and exploration rewards.
+Coordinates mission lifecycles, swept checkpoint triggers, timed racing challenges, cargo delivery runs, persistent NPC contacts, non-loading world-lattice objective navigation, and credit progression across streamed 64m chunks.
 
-### 6.2 Implementation Architecture
-- **State Graph:** Missions are configured as declarative JSON/TypeScript state nodes:
-  - `Objective`: e.g., "Drive to the Industrial Harbor", "Reach the rooftop in under 60 seconds".
-  - `Triggers`: Spatial cylinder trigger checks player or vehicle overlap.
-  - `Outcomes`: Success rewards, failure restart points.
-- Status: `[PROPOSED]` (Speculative for Phase 8; design validated, implementation deferred).
+### 6.2 Implemented Architecture (`src/missions/`, `src/interactions/`, `src/progression/`, `src/navigation/ObjectiveNavigation.ts`)
+- **State Machine & Typed Events:** `MissionManager` drives mutually exclusive `AVAILABLE | ACTIVE | COMPLETED | FAILED | CANCELLED` transitions across an ordered objective array (`collect_package`, `enter_vehicle`, `deliver_package`, `reach_location`, `drive_checkpoint`, `interact_contact`, `return_to_contact`), emitting recursion-guarded typed events via `MissionEventEmitter` (cleanly cleared on disposal).
+- **Three Original Playable Scenarios:**
+  - **Coastal Delivery (`+250 CR`):** Accept at `Leo` (`chunk_0_0`), collect the NW Promenade parcel on foot, enter the car, drive east to Eastgate Bay (`chunk_2_0`), decelerate (`<= 2.0 m/s`), and press `[E]` / `ACT` to deliver.
+  - **Against the Clock (`+400 CR`, `75s`):** Accept at `Tess` (`chunk_0_0`), enter the coupe, roll through the Start Gate (starts fixed-timestep countdown paused only when suspended or dialogue-open), and sweep Checkpoint 1/3 -> 2/3 -> 3/3 continuously east into Eastgate Quarter (`chunk_3_1`).
+  - **Neighborhood Contact (`+300 CR`):** Accept at `Mira` (`chunk_0_0`), traverse north-west across West Bay to `Evan` (`chunk_-1_1`) while `chunk_0_0` unloads/reloads intact, and return south-east to `Mira` (rejecting non-target contacts cleanly).
+- **Anti-Tunneling & Chunk-Safe Routing:** `CheckpointTrigger` tests 2D XZ segment-to-circle closest-point distance (`[prevX, prevZ] -> [currX, currZ]`) each 60 Hz substep. `ObjectiveNavigation` runs pre-allocated BFS over the 24-chunk road grid without forcing any unloaded destination chunks to hydrate.
+- **Persistence (`ProgressionState`):** Stores credits, completed IDs, and per-mission counts under `vice_city_progression_v1` in `localStorage` with `runToken` payout deduplication and `100%` first-completion / `50%` replay reward capping (zero PII).
 
 ---
 

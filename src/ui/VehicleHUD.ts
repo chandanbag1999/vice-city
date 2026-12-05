@@ -60,13 +60,14 @@ export class VehicleHUD {
     isHandbraking: boolean,
     isOverturned: boolean
   ): void {
-    if (active !== this._hudVisible) {
+    const modeChanged = active !== this._hudVisible;
+    if (modeChanged) {
       this._hudVisible = active;
       this._hudEl.style.display = active ? "block" : "none";
     }
     if (!active) return;
 
-    const roundedSpeed = Math.round(speedKmh);
+    const roundedSpeed = Math.round(Math.max(0, speedKmh));
     const speedText = `${roundedSpeed} km/h`;
     if (speedText !== this._lastSpeedText) {
       this._lastSpeedText = speedText;

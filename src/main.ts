@@ -1,7 +1,23 @@
 import { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { EngineFactory } from "./core/EngineFactory";
+import { InputState } from "./input/InputTypes";
 import { createCityScene } from "./scene/createCityScene";
 import { Telemetry } from "./ui/Telemetry";
+
+const DIALOGUE_IDLE_INPUT: Readonly<InputState> = {
+  moveX: 0,
+  moveY: 0,
+  lookX: 0,
+  lookY: 0,
+  sprint: false,
+  jump: false,
+  interact: false,
+  interactVehicle: false,
+  throttle: 0,
+  brake: 0,
+  steer: 0,
+  handbrake: false,
+};
 
 /**
  * Safely constructs a DOM error card using textContent to prevent XSS / HTML injection.
@@ -88,10 +104,10 @@ async function bootstrap(): Promise<void> {
 
     const current = city;
     const stepSimulation = (dt: number): void => {
-      const inputState = current.input.getState() as Parameters<
-        typeof current.interaction.stepSubstep
-      >[1];
-      current.interaction.stepSubstep(dt, inputState);
+      const inputState = current.dialoguePanel.isOpen
+        ? DIALOGUE_IDLE_INPUT
+        : (current.input.getState() as Parameters<typeof current.interaction.stepSubstep>[1]);
+      current.interaction.stepSubstep(dt, inputState as Parameters<typeof current.interaction.stepSubstep>[1]);
 
       if (current.chunkManager) {
         if (current.interaction.isDriving) {
@@ -108,6 +124,8 @@ async function bootstrap(): Promise<void> {
         current.vehicles.vehicle.position,
         current.vehicles.runtimeState.speedMetersPerSec
       );
+
+      current.stepMissionsSubstep(dt, suspended);
     };
 
     engine.onContextLostObservable.add(() => {
@@ -126,10 +144,16 @@ async function bootstrap(): Promise<void> {
       if (!engine || suspended || disposed) return;
       const dt = engine.getDeltaTime() / 1000;
 
-      // 1. Sample normalized input & latch discrete edge actions
-      current.input.update(Math.min(dt, 0.1));
-      const inputState = current.input.getState();
+      // 1. Sample normalized input & latch discrete edge actions (frozen while dialogue modal is open)
+      const dialogueOpen = current.dialoguePanel.isOpen;
+      if (dialogueOpen) {
+        current.input.reset();
+      } else {
+        current.input.update(Math.min(dt, 0.1));
+      }
+      const inputState = dialogueOpen ? DIALOGUE_IDLE_INPUT : current.input.getState();
       current.interaction.captureFrameInput(inputState);
+      current.missions.interactions.captureFrameInput(inputState);
 
       // 2. Update spatial streaming & LODs outside active Havok step based on actual controlled entity
       if (current.chunkManager) {
@@ -139,11 +163,12 @@ async function bootstrap(): Promise<void> {
         current.chunkManager.update(focusPos.x, focusPos.z, dt);
       }
 
-      // 3. Advance single-owner fixed 60 Hz simulation (Player/Vehicle, Ambient AI, Havok step)
+      // 3. Advance single-owner fixed 60 Hz simulation (Player/Vehicle, Ambient AI, Missions, Havok step)
       current.physics.advance(dt, stepSimulation);
 
-      // 4. Synchronize visual transforms & active camera rig
+      // 4. Synchronize visual transforms, active camera rig, mission HUD, minimap & compass
       current.interaction.updateVisualsAndCamera(dt, inputState);
+      current.updateMissionPresentation();
 
       // 5. Update throttled telemetry metrics without allocations
       const playerState = current.player.getRuntimeState();
@@ -180,15 +205,18 @@ async function bootstrap(): Promise<void> {
         ambientMetrics.pedMs,
         ambientMetrics.combinedMs
       );
+      const wasmBytes = current.physics.getWasmHeapBytes();
+      const wasmMb = wasmBytes !== null ? wasmBytes / 1048576 : null;
       if (current.chunkManager) {
         const sm = current.chunkManager.metrics;
         telemetry?.updateStreaming(
           `(${sm.currentChunkX},${sm.currentChunkZ}) A:${sm.activeCount} C:${sm.cachedCount} Q:${sm.queuedCount} LOD:${sm.lod0Count}/${sm.lod1Count}/${sm.lod2Count}`,
           `${sm.lastStreamStepMs.toFixed(2)}ms | ${sm.uniqueVisitedCount}/${sm.totalDefinedChunks}`,
-          `${(sm.estimatedGeometryKb / 1024).toFixed(1)} MB | ${sm.activeTrianglesApprox} tris`
+          `${(sm.estimatedGeometryKb / 1024).toFixed(1)} MB | ${sm.activeTrianglesApprox} tris`,
+          wasmMb
         );
       } else {
-        telemetry?.updateStreaming("Legacy District", "N/A", "Fixed District");
+        telemetry?.updateStreaming("Legacy District", "N/A", "Fixed District", wasmMb);
       }
 
       current.scene.render();
@@ -200,7 +228,7 @@ async function bootstrap(): Promise<void> {
 
     if (new URLSearchParams(location.search).has("test")) {
       const recreateScene = async () => createCityScene(engine!, canvas, appContainer);
-      Object.assign(window, { __game: { ...current, backend: result.backend, cleanup, recreateScene } });
+      Object.assign(window, { __game: { ...current, telemetry, backend: result.backend, cleanup, recreateScene } });
     }
   } catch (error) {
     cleanup();

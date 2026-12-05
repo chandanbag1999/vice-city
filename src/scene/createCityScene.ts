@@ -25,6 +25,12 @@ import { ChunkManager } from "../world/ChunkManager";
 import { WorldNavigation } from "../world/WorldNavigation";
 import { DEFAULT_WORLD_CONFIG } from "../world/WorldConfig";
 import { WorldDebug } from "../ui/WorldDebug";
+import { MissionManager } from "../missions/MissionManager";
+import { MissionHUD } from "../ui/MissionHUD";
+import { ObjectiveCompass } from "../ui/ObjectiveCompass";
+import { Minimap } from "../ui/Minimap";
+import { DialoguePanel } from "../ui/DialoguePanel";
+import { MissionDebug } from "../ui/MissionDebug";
 
 export type WorldSceneMode = "openworld" | "district";
 
@@ -48,6 +54,14 @@ export interface CitySceneResult {
   ambientDebug: AmbientDebug;
   worldDebug: WorldDebug;
   debug: PhysicsDebug;
+  missions: MissionManager;
+  missionHud: MissionHUD;
+  objectiveCompass: ObjectiveCompass;
+  minimap: Minimap;
+  dialoguePanel: DialoguePanel;
+  missionDebug: MissionDebug;
+  stepMissionsSubstep(dt: number, isPaused: boolean): void;
+  updateMissionPresentation(): void;
   teleportControlled(x: number, z: number): void;
   dispose(): void;
 }
@@ -224,6 +238,179 @@ export async function createCityScene(
     const worldDebug = new WorldDebug(scene, chunkManager, appContainer);
     cleanup.push(() => worldDebug.dispose());
 
+    // Missions, contacts, HUD, minimap, compass, dialogue & F8 debug (Phase 8)
+    const missions = new MissionManager(scene, DEFAULT_WORLD_CONFIG);
+    cleanup.push(() => missions.dispose());
+
+    if (chunkManager && worldNavigation) {
+      chunkManager.setNavigationHooks({
+        onChunkActivate: (chunk) => {
+          worldNavigation!.registerChunk(chunk);
+          ambient.handleChunkActivated(chunk);
+        },
+        onChunkDeactivate: (chunk) => {
+          worldNavigation!.unregisterChunk(chunk.id);
+          ambient.handleChunkUnloaded(chunk.id);
+        },
+        onChunkResidentReady: (chunk) => {
+          missions.handleChunkResidentReady(chunk.id);
+        },
+        onChunkWillUnload: (chunk) => {
+          missions.handleChunkWillUnload(chunk.id);
+        },
+      });
+      for (const chunk of chunkManager.chunksById.values()) {
+        if (chunk.isResident) {
+          missions.handleChunkResidentReady(chunk.id);
+        }
+      }
+    } else {
+      missions.handleChunkResidentReady("chunk_0_0");
+    }
+
+    const missionPromptEl = document.createElement("div");
+    missionPromptEl.className = "mission-prompt";
+    missionPromptEl.id = "missionPrompt";
+    appContainer.appendChild(missionPromptEl);
+    cleanup.push(() => missionPromptEl.remove());
+
+    let devPanelsVisible = typeof window !== "undefined" ? window.innerWidth > 900 : true;
+    const applyDevPanelsVisibility = (): boolean => {
+      appContainer.classList.toggle("dev-ui-hidden", !devPanelsVisible);
+      return devPanelsVisible;
+    };
+    const toggleDevPanels = (): boolean => {
+      devPanelsVisible = !devPanelsVisible;
+      return applyDevPanelsVisibility();
+    };
+    applyDevPanelsVisibility();
+    cleanup.push(() => appContainer.classList.remove("dev-ui-hidden"));
+
+    const missionHud = new MissionHUD(appContainer, {
+      onCancelMission: () => missions.cancelActiveMission(),
+      onRestartMission: () => missions.restartMission(),
+      onToggleDevPanels: toggleDevPanels,
+    });
+    missionHud.setDevPanelsVisibleLabel(devPanelsVisible);
+    cleanup.push(() => missionHud.dispose());
+
+    const objectiveCompass = new ObjectiveCompass(appContainer);
+    cleanup.push(() => objectiveCompass.dispose());
+
+    const minimap = new Minimap(appContainer, DEFAULT_WORLD_CONFIG);
+    cleanup.push(() => minimap.dispose());
+
+    const dialoguePanel = new DialoguePanel(appContainer, {
+      onOpen: () => {
+        missions.interactions.setDialogueOpen(true);
+        input.reset();
+        if (typeof document !== "undefined" && document.pointerLockElement) {
+          document.exitPointerLock?.();
+        }
+      },
+      onAccept: (missionId) => {
+        missions.interactions.setDialogueOpen(false);
+        input.reset();
+        missions.startMission(missionId);
+      },
+      onDecline: () => {
+        missions.interactions.setDialogueOpen(false);
+        input.reset();
+      },
+    });
+    cleanup.push(() => dialoguePanel.dispose());
+
+    missions.setDialogueHandler((req) => {
+      dialoguePanel.open(req.mission, req.contactName);
+    });
+
+    const missionDebug = new MissionDebug(missions, appContainer);
+    cleanup.push(() => missionDebug.dispose());
+
+    const onMissionHotkeys = (e: KeyboardEvent): void => {
+      if (e.code === "KeyH" && !dialoguePanel.isOpen) {
+        const visible = toggleDevPanels();
+        missionHud.setDevPanelsVisibleLabel(visible);
+      } else if (e.code === "KeyK" && !dialoguePanel.isOpen && missions.lifecycleState === "FAILED") {
+        missions.restartMission();
+      }
+    };
+    window.addEventListener("keydown", onMissionHotkeys);
+    cleanup.push(() => window.removeEventListener("keydown", onMissionHotkeys));
+
+    const stepMissionsSubstep = (dt: number, isPaused: boolean): void => {
+      const entityPos = interaction.isDriving ? vehicles.vehicle.position : player.position;
+      const activeCam = interaction.isDriving ? vehicleCamera : camera;
+      const speedMs = interaction.isDriving
+        ? vehicles.runtimeState.speedMetersPerSec
+        : player.getRuntimeState().speed;
+      missions.step({
+        dt,
+        entityX: entityPos.x,
+        entityY: entityPos.y,
+        entityZ: entityPos.z,
+        cameraYawRad: activeCam.yaw,
+        isDriving: interaction.isDriving,
+        speedMetersPerSec: speedMs,
+        isDialogueOpen: dialoguePanel.isOpen,
+        isPaused,
+      });
+    };
+
+    let lastPromptText = "";
+    const updateMissionPresentation = (): void => {
+      const m = missions.metrics;
+      const curObj = missions.currentObjective;
+      const label = curObj ? curObj.locationLabel : null;
+
+      missionHud.update(m);
+      objectiveCompass.update(m, label);
+
+      const nextPrompt = !dialoguePanel.isOpen ? (m.nearbyInteractPrompt ?? "") : "";
+      if (nextPrompt !== lastPromptText) {
+        lastPromptText = nextPrompt;
+        if (nextPrompt.length === 0) {
+          missionPromptEl.style.display = "none";
+          missionPromptEl.textContent = "";
+        } else {
+          missionPromptEl.textContent = nextPrompt;
+          missionPromptEl.style.display = "block";
+        }
+      }
+      input.setMissionPromptVisible(nextPrompt.length > 0);
+
+      const entityPos = interaction.isDriving ? vehicles.vehicle.position : player.position;
+      let headingYaw = camera.yaw;
+      if (interaction.isDriving) {
+        const fwd = vehicles.vehicle.chassisNode.forward;
+        headingYaw = Math.atan2(fwd.x, fwd.z);
+      } else {
+        headingYaw = player.character.rootNode.rotation.y;
+      }
+
+      let targetX: number | null = null;
+      let targetZ: number | null = null;
+      if (curObj && curObj.kind !== "enter_vehicle") {
+        targetX = curObj.position.x;
+        targetZ = curObj.position.z;
+      }
+
+      const g = missions.navigation.guidance;
+      minimap.update(
+        entityPos.x,
+        entityPos.z,
+        headingYaw,
+        vehicles.vehicle.position.x,
+        vehicles.vehicle.position.z,
+        missions.registry.getAllContacts(),
+        m,
+        g.waypoints,
+        g.waypointCount,
+        targetX,
+        targetZ
+      );
+    };
+
     const teleportPos = new Vector3();
     const teleportControlled = (x: number, z: number): void => {
       if (chunkManager) {
@@ -260,6 +447,14 @@ export async function createCityScene(
       ambientDebug,
       worldDebug,
       debug,
+      missions,
+      missionHud,
+      objectiveCompass,
+      minimap,
+      dialoguePanel,
+      missionDebug,
+      stepMissionsSubstep,
+      updateMissionPresentation,
       teleportControlled,
       dispose,
     };

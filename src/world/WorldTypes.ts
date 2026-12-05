@@ -121,6 +121,10 @@ export interface WorldStreamingMetrics {
   lastActivationMs: number;
   lastDisposalMs: number;
   lastStreamStepMs: number;
+  lastFlushUrgentMs: number;
+  lastNavMs: number;
+  urgentFlushCount: number;
+  drivingUrgentFlushes: number;
   residentStaticBodies: number;
   estimatedGeometryKb: number;
   activeTrianglesApprox: number;

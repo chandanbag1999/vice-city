@@ -15,7 +15,8 @@
     "test:vehicle": "node scripts/test-vehicle.mjs",
     "test:traffic": "node scripts/test-traffic.mjs",
     "test:pedestrians": "node scripts/test-pedestrians.mjs",
-    "test:world": "node scripts/test-world.mjs"
+    "test:world": "node scripts/test-world.mjs",
+    "test:missions": "node scripts/test-missions.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.35.0",

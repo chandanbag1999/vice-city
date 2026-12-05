@@ -72,6 +72,10 @@ export class TouchInput implements IInputDevice {
     this._joystick.setVehiclePromptVisible(visible);
   }
 
+  public setMissionPromptVisible(visible: boolean): void {
+    this._joystick.setMissionPromptVisible(visible);
+  }
+
   public update(_deltaTime: number): void {
     this._joystick.update();
   }

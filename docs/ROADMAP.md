@@ -193,17 +193,23 @@ flowchart TD
 ---
 
 ### Phase 8: Missions, Interactions & Game Objectives
-- **Status:** `[NOT_STARTED]`
-- **Objective:** Build an event-driven mission system with checkpoints, delivery runs, interactive NPCs, and narrative objectives.
-- **Prerequisites:** Phase 7 world streaming.
-- **Expected Deliverables:**
-  - Mission state graph (Start, Checkpoints, Fail, Complete).
-  - Spatial checkpoint triggers with visual 3D rings and HUD waypoints.
-  - Mini-map rendering objective icons and route compass.
-  - Interactive dialogue / mission accept prompts.
-- **Technical Risks:** Complex state synchronization across streaming chunk boundaries.
-- **Verification Method:** Complete a full 3-checkpoint timed vehicle mission; verify restart on failure.
-- **Completion Criteria:** 3 distinct test missions playable from start to finish with accurate HUD tracking and rewards.
+- **Status:** `[VERIFIED - DESKTOP]` (Task 008 Hardening Gate + Phase 8 desktop WebGPU/WebGL 2, `762x428` & `1280x720`, 3 full mission playthroughs, and 600s soak verified; `< 900 MB` total process budget, Blender/KTX2/Meshopt & physical mobile testing `[UNVERIFIED]`)
+- **Objective:** Build an event-driven mission system with checkpoints, delivery runs, interactive NPCs, navigation minimap/compass, persistent credit progression, and responsive UX.
+- **Prerequisites:** Phase 7 world streaming & Task 008 Hardening Gate (`drivingUrgentFlushes === 0`, uninterrupted 6-block driving verified, synchronized Telemetry/VehicleHUD speeds, `World Debug: OFF/ON (F7)`, `WASM Heap` telemetry instrumentation).
+- **Completed Deliverables:**
+  - `src/missions/` (`MissionTypes.ts`, `MissionEvents.ts`, `MissionRegistry.ts`, `MissionManager.ts`, `CoastalDelivery.ts`, `AgainstTheClock.ts`, `NeighborhoodContact.ts`): strict finite-state machine (`AVAILABLE`, `ACTIVE`, `COMPLETED`, `FAILED`, `CANCELLED`), single-active-mission guard, recursion-guarded `MissionEventEmitter` with `clear()`, simulation-clock countdown timer paused cleanly during blocking dialogue/suspension, and three original missions (`+250 CR`, `75s` `+400 CR`, `+300 CR`).
+  - `src/interactions/` (`InteractionTypes.ts`, `CheckpointTrigger.ts`, `MissionContact.ts`, `MissionMarkerVisual.ts`, `InteractionManager.ts`): swept XZ segment-to-circle overlap (`CheckpointTrigger`) eliminating high-speed checkpoint tunneling, persistent chunk-aware contact NPCs (`Leo`, `Tess`, `Mira`, `Evan`), edge-triggered `[E]` / `ACT` interaction arbiter, and delivery speed verification (`<= 2.0 m/s`).
+  - `src/navigation/ObjectiveNavigation.ts`: chunk-unloaded-safe 24-block avenue-lattice BFS router & straight-line compass bearing computing guidance without triggering chunk loads.
+  - `src/progression/ProgressionState.ts`: schema-versioned `localStorage` persistence (`vice_city_progression_v1`), `runToken` reward deduplication, `100%` first-completion / `50%` replay credit cap, and zero PII.
+  - `src/ui/` (`MissionHUD.ts`, `ObjectiveCompass.ts`, `Minimap.ts`, `DialoguePanel.ts`, `MissionDebug.ts` `F8`, mobile `ACT` integration in `VirtualJoystick.ts`): pre-cached `144×144` Canvas 2D minimap with zoom toggle, blocking dialogue modal freezing player/vehicle controls, responsive `< 900px` top-right minimap / collapsed Dev UI layout, and `[H]` / `[K]` shortcuts.
+  - Hardened `src/world/ChunkManager.ts` with periodic `WebGPUCacheBindGroups.ResetCache()` pruning on chunk unload, eliminating Babylon WebGPU static bind-group cache accumulation during 600s streaming soaks.
+- **Technical Risks & Mitigations:** Swept XZ segment triggers prevent high-speed driving tunneling across checkpoints; world-lattice BFS prevents unloaded destination chunks from triggering spurious `ChunkManager` hydrations; contact NPCs & objective beacons attach/detach cleanly across chunk unload boundaries while active `MissionManager` state survives `chunk_0_0` unloads intact.
+- **Verification Results:**
+  - `pnpm install --frozen-lockfile`, `pnpm run typecheck`, `pnpm run build`: 0 errors (`973` modules, `1,647.58 kB` main JS chunk, `403.16 kB` gzip).
+  - `pnpm run test:missions`: `9` assertions passed on WebGPU and `9` on WebGL 2 (dialogue input freeze, accept/decline, single-active lock, reward dedup, Playthroughs 1–3 continuous walk/drive completion, timeout fail & restart, wrong-contact rejection, chunk-unload state survival, `F8` toggle, and dispose listener/body parity) + 5 multi-viewport benchmarks (`57.9–59.6 FPS`, `0.00–0.10 ms` mission step, `16.1 MB` WASM heap, `54.0–83.2 MB` JS heap) + visual inspection of 8 captured mission screenshots (`screenshots/mission-*.png`).
+  - Full post-edit regression suite: `test:world` (`13` x 2 + uninterrupted 6-block steering drive `312.5 m` with `drivingUrgentFlushes: 0` + 4 benchmarks `58.5–60.5 FPS`), `test:traffic` (`14/14` x 2), `test:pedestrians` (`10/10` x 2), `test:vehicle` (`75/75` x 2), `test:physics`, and `test:browser` all passed.
+  - `pnpm run test:sustained`: 60s (`60 FPS`, `9/24` blocks, `48` unloads, `2` mission wins / `600 CR`, post-GC JS heap `38.7 -> 47.9 MB` `+9.2 MB`) and 600s (`1280x720`, `59–60 FPS`, `502 loads / 487 unloads`, `19` mission wins / `4,000 CR`, post-GC live JS heap `38.0 -> 51.4 MB` `+13.4 MB`, `16.1 MB` WASM heap, `0` listener leaks).
+- **Completion Criteria:** Exceeded 3 playable missions, gameplay HUD/Minimap/Compass/Dialogue UI, sustained leak stability, and Task 008 hardening gate; ready for Phase 9 review upon explicit user approval.
 
 ---
 

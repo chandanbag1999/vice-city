@@ -246,3 +246,19 @@
   - Steady continuous driving sustains `60 FPS` with `0.00–0.50 ms` chunk streaming step cost (`393 loads / 378 unloads` in a 600s `1280×720` soak with `+1.9 MB` heap delta) and zero shader re-compiles on unload.
   - Triangle complexity drops `9,572 -> 1,332 -> 50` tris across `LOD 0 -> 1 -> 2` per baseline chunk while colliders remain 100% continuous.
   - Because Blender is absent from workstation PATH, `coastal_kiosk.glb` (`7,560 bytes`) is an uncompressed programmatic clean-room glTF 2.0 binary; KTX2 and Meshopt asset compression remain deferred to Phase 9.
+
+---
+
+### ADR-015: Simulation-Driven Mission Engine, Swept XZ Triggers & Non-Loading Lattice Navigation (Phase 8)
+
+- **Date:** 2026-12-05
+- **Status:** `[VERIFIED - DESKTOP]` / Accepted (`< 900 MB` process budget & Physical Mobile `[UNVERIFIED]`)
+- **Context:** Phase 8 needed an original mission system (`Coastal Delivery`, `Against the Clock`, `Neighborhood Contact`) integrated cleanly across dynamically loaded/unloaded 64m chunks, responsive on both desktop (`1280x720`) and compact mobile viewports (`762x428`), with zero checkpoint tunneling at high driving speeds and zero memory/listener leaks across long streaming sessions.
+- **Options Considered:**
+  1. *Dynamic Babylon `PhysicsShapeBox` Sensor Volume per Objective + Chunk Preloading for Nav:* Spawning Havok sensor triggers across unloaded chunks or forcing destination chunks to load just to plot a route.
+  2. *Substep-Synchronized Segment-to-Circle Swept Triggers + Pure Data Lattice BFS + Persistent Controller / Chunk-Mounted Visuals:* Evaluate mission timers and objectives deterministically inside the 60 Hz simulation substep (`MissionManager`), detect high-speed crossings via zero-allocation XZ segment-to-circle projection (`CheckpointTrigger`), separate persistent mission/contact data from visual meshes (contacts and markers mount/unmount cleanly on `onChunkResidentReady` / `onChunkWillUnload` without mutating active mission state), compute multi-block guidance via `ObjectiveNavigation` over the pure mathematical 6×4 grid without loading chunks, cap replay payouts at 50% in `ProgressionState`, and prune `WebGPUCacheBindGroups` periodically during chunk unloads.
+- **Decision:** Adopt pure-simulation `MissionManager` (`src/missions/`), swept XZ `CheckpointTrigger` & `InteractionManager` (`src/interactions/`), zero-alloc `ObjectiveNavigation` (`src/navigation/ObjectiveNavigation.ts`), DOM/Canvas 2D `MissionHUD` / `Minimap` / `ObjectiveCompass` / `DialoguePanel` (`src/ui/`), and `WebGPUCacheBindGroups.ResetCache()` unloading cleanup in `ChunkManager`.
+- **Consequences:**
+  - Eliminated fast-driving checkpoint tunneling while keeping steady CPU cost at `0.00–0.10 ms` per step and zero extra Havok sensor bodies.
+  - Pre-cached static Canvas 2D road grid (`144×144`) renders player heading, contacts, and objective routes on the compositor at zero WebGPU draw-call cost; `< 900px` mobile viewports reposition the minimap top-right and auto-collapse dev overlays so touch controls (`ACT`, `RUN`, `JUMP`) never collide.
+  - Calling `WebGPUCacheBindGroups.ResetCache()` every 10 chunk unloads fixes an upstream Babylon.js v9.35.0 static WebGPU trie leak that otherwise retained thousands of disposed chunk `GPUBindGroup` entries over 10-minute soaks (`Post-GC Net Delta` bounded at `+13.4 MB` across `502` loads / `487` unloads).

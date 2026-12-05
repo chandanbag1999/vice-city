@@ -43,7 +43,8 @@ export class PhysicsManager {
   private constructor(
     readonly scene: Scene,
     readonly plugin: HavokPlugin,
-    readonly engine: PhysicsEngine
+    readonly engine: PhysicsEngine,
+    private readonly _havokInstance: unknown
   ) {}
 
   static async create(scene: Scene): Promise<PhysicsManager> {
@@ -74,7 +75,7 @@ export class PhysicsManager {
       // Disable automatic scene stepping inside scene.render() to avoid double-stepping.
       scene.physicsEnabled = false;
 
-      return new PhysicsManager(scene, plugin, engine);
+      return new PhysicsManager(scene, plugin, engine, havokInstance);
     } catch (error) {
       if (scene.getPhysicsEngine()) {
         scene.disablePhysicsEngine();
@@ -148,6 +149,14 @@ export class PhysicsManager {
     this._bodyCounts.dynamicCount = dynamicCount;
     this._bodyCounts.animatedCount = animatedCount;
     return this._bodyCounts;
+  }
+
+  /**
+   * Returns current Havok Emscripten WASM linear memory size in bytes when exposed, or null.
+   */
+  getWasmHeapBytes(): number | null {
+    const inst = this._havokInstance as { HEAPU8?: Uint8Array } | null | undefined;
+    return inst?.HEAPU8 ? inst.HEAPU8.byteLength : null;
   }
 
   dispose(): void {

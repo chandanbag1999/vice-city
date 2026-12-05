@@ -30,6 +30,8 @@ export class VirtualJoystick {
   private _onFootLeftEl: HTMLElement | null = null;
   private _onFootButtonsEl: HTMLElement | null = null;
   private _driveEnterBtnEl: HTMLButtonElement | null = null;
+  private _actFootBtnEl: HTMLButtonElement | null = null;
+  private _actDriveBtnEl: HTMLButtonElement | null = null;
   private _drivingLeftEl: HTMLElement | null = null;
   private _drivingButtonsEl: HTMLElement | null = null;
 
@@ -218,10 +220,20 @@ export class VirtualJoystick {
       this._jump = active;
     });
 
-    onFootBtnContainer.append(driveEnterBtn, sprintBtn, jumpBtn);
+    const actFootBtn = document.createElement("button");
+    actFootBtn.className = "touch-btn touch-btn-interact";
+    actFootBtn.textContent = "ACT";
+    actFootBtn.type = "button";
+    actFootBtn.style.display = "none";
+    this.bindHoldButton(actFootBtn, (active) => {
+      this._interact = active;
+    });
+
+    onFootBtnContainer.append(actFootBtn, driveEnterBtn, sprintBtn, jumpBtn);
     rightZone.appendChild(onFootBtnContainer);
     this._onFootButtonsEl = onFootBtnContainer;
     this._driveEnterBtnEl = driveEnterBtn;
+    this._actFootBtnEl = actFootBtn;
 
     // Driving Buttons
     const drivingBtnContainer = document.createElement("div");
@@ -260,9 +272,19 @@ export class VirtualJoystick {
       this._throttle = active ? 1 : 0;
     });
 
-    drivingBtnContainer.append(exitBtn, hbkBtn, brakeBtn, gasBtn);
+    const actDriveBtn = document.createElement("button");
+    actDriveBtn.className = "touch-btn touch-btn-interact";
+    actDriveBtn.textContent = "ACT";
+    actDriveBtn.type = "button";
+    actDriveBtn.style.display = "none";
+    this.bindHoldButton(actDriveBtn, (active) => {
+      this._interact = active;
+    });
+
+    drivingBtnContainer.append(actDriveBtn, exitBtn, hbkBtn, brakeBtn, gasBtn);
     rightZone.appendChild(drivingBtnContainer);
     this._drivingButtonsEl = drivingBtnContainer;
+    this._actDriveBtnEl = actDriveBtn;
 
     overlay.appendChild(rightZone);
     this._container.appendChild(overlay);
@@ -293,6 +315,12 @@ export class VirtualJoystick {
     if (this._driveEnterBtnEl) {
       this._driveEnterBtnEl.style.display = visible ? "flex" : "none";
     }
+  }
+
+  public setMissionPromptVisible(visible: boolean): void {
+    const disp = visible ? "flex" : "none";
+    if (this._actFootBtnEl) this._actFootBtnEl.style.display = disp;
+    if (this._actDriveBtnEl) this._actDriveBtnEl.style.display = disp;
   }
 
   private handleLeftPointerDown(e: PointerEvent): void {

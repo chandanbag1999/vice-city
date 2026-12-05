@@ -146,6 +146,7 @@ async function main() {
 
     await client.send("Page.enable");
     await client.send("Runtime.enable");
+    await client.send("HeapProfiler.enable");
     if (VIEWPORT && /^\d+x\d+$/.test(VIEWPORT)) {
       const [w, h] = VIEWPORT.split("x").map(Number);
       await client.send("Emulation.setDeviceMetricsOverride", {
@@ -180,6 +181,12 @@ async function main() {
     }
     if (!ready) throw new Error("Timed out waiting for Running telemetry status.");
     await delay(1000);
+    await client.send("HeapProfiler.collectGarbage");
+    const initHeapRes = await client.send("Runtime.evaluate", {
+      expression: "performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null",
+      returnByValue: true,
+    });
+    const baselineGcHeap = initHeapRes.result.value;
 
     await client.send("Runtime.evaluate", {
       expression: `
@@ -194,6 +201,7 @@ async function main() {
           setTimeout(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyF', key: 'f', bubbles: true })), 120);
 
           let tick = 0;
+          let missionCycle = 0;
           const releaseAll = () => {
             for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
               window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
@@ -208,51 +216,73 @@ async function main() {
               doorPos.y = 0.2;
               g.player.setPosition(doorPos);
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
+            } else {
+              g.teleportControlled(wx, wz);
             }
             const posePos = g.vehicles.vehicle.position.clone();
             posePos.set(wx, 0.62, wz);
             g.vehicles.vehicle.resetPose({ position: posePos, yaw: yawRad });
-            g.teleportControlled(wx, wz);
+            g.vehicleCamera.resetToVehicle(g.vehicles.vehicle.chassisNode);
           };
+
+          g.missions.progression.reset();
+          g.missions.resetToAvailable();
+          window.__missionInitialListeners = g.missions.events.listenerCount;
 
           window.__simInterval = setInterval(() => {
             tick++;
             const phase = tick % 240; // 24s cycle @ 10 Hz across multiple streamed blocks
             releaseAll();
             if (phase === 1) {
-              ensureDrivingAt(2.15, -13.5, 0);
-            } else if (phase < 55) {
-              // Drive North across chunks (0,0) -> (0,1)
+              ensureDrivingAt(2.15, 4.0, 0);
+              missionCycle++;
+              const mod = missionCycle % 3;
+              if (mod === 1) {
+                // Start Against the Clock from driving mode -> sweep Start Gate, CP1, CP2, CP3 along continuous drive!
+                g.missions.restartMission('mission_against_the_clock');
+              } else if (mod === 2) {
+                // Verify cancel -> clean restart cycle mid-streaming
+                g.missions.restartMission('mission_coastal_delivery');
+                g.missions.cancelActiveMission();
+                g.missions.restartMission('mission_against_the_clock');
+              } else {
+                // Verify manual failure -> retry transition cleanly
+                g.missions.restartMission('mission_against_the_clock');
+                g.missions.failActiveMission('Sustained cycle retry check');
+                g.missions.restartMission('mission_against_the_clock');
+              }
+            } else if (phase < 50) {
+              // Drive North across chunks (0,0) -> (0,1) through Start Gate (2.15, 12) & CP1 (2.15, 52)
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase === 55) {
+            } else if (phase === 50) {
               ensureDrivingAt(10.0, 61.85, Math.PI / 2);
-            } else if (phase < 130) {
-              // Drive East along cross-avenue through Midtown -> Eastgate (1,1) -> (2,1) -> (3,1)
+            } else if (phase < 168) {
+              // Drive East along cross-avenue through Midtown -> Eastgate (1,1) -> (2,1) -> (3,1) hitting CP2 & CP3!
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase < 155) {
+            } else if (phase < 180) {
               // Brake and stop inside distant Eastgate block
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
-            } else if (phase === 160) {
+            } else if (phase === 182) {
               // Exit vehicle inside far chunk
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
-            } else if (phase >= 165 && phase < 185) {
+            } else if (phase >= 184 && phase < 196) {
               // Walk on foot inside far streamed block
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
-            } else if (phase === 190) {
+            } else if (phase === 198) {
               // Re-enter car & drive East across West Bay -> Harbor in alternating cycles
               const doorPos = g.player.position.clone();
               g.vehicles.vehicle.getDriverDoorWorldPositionToRef(doorPos);
               doorPos.y = 0.2;
               g.player.setPosition(doorPos);
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }));
-            } else if (phase === 196) {
+            } else if (phase === 202) {
               if (tick % 480 < 240) {
                 ensureDrivingAt(-120.0, 61.85, Math.PI / 2);
               } else {
                 ensureDrivingAt(130.15, -56.0, 0);
               }
-            } else if (phase >= 198 && phase < 236) {
+            } else if (phase >= 204 && phase < 238) {
               window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true }));
             }
           }, 100);
@@ -260,9 +290,9 @@ async function main() {
       `,
     });
 
-    console.log(`\nStarting ${DURATION_SEC}s open-world streaming, driving & AI sampling (samples every 5 seconds):`);
-    console.log("Time (s) | FPS | Avg | Frame ms   | Phys | Bodies      | Heap  | Mode       | Chunk | A/C (L/U) | StrmMs | AI ms");
-    console.log("-----------------------------------------------------------------------------------------------------------------------");
+    console.log(`\nStarting ${DURATION_SEC}s open-world streaming, driving, AI & mission sampling (samples every 5 seconds):`);
+    console.log("Time (s) | FPS | Avg | Frame ms   | Phys | Bodies      | Heap  | WASM  | Chunk | A/C (L/U) | StrmMs | AI ms | MissMs | CR");
+    console.log("--------------------------------------------------------------------------------------------------------------------------------------");
 
     const samples = [];
     const intervalSec = 5;
@@ -278,6 +308,9 @@ async function main() {
             const vehPos = g?.vehicles?.vehicle?.position;
             const am = g?.ambient?.getMetrics();
             const sm = g?.chunkManager?.metrics;
+            const mm = g?.missions?.metrics;
+            const wasmBytes = g?.physics?.getWasmHeapBytes?.() ?? null;
+            const wasmMb = wasmBytes !== null ? (wasmBytes / 1048576).toFixed(1) : 'N/A';
             const trfOk = g?.ambient?.traffic?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
             const pedOk = g?.ambient?.pedestrians?.agents?.every((a) => !a.active || (Number.isFinite(a.position.x) && Number.isFinite(a.position.z))) ?? true;
             const finite = (vehPos ? (Number.isFinite(vehPos.x) && Number.isFinite(vehPos.y) && Number.isFinite(vehPos.z)) : true) && trfOk && pedOk;
@@ -296,6 +329,10 @@ async function main() {
               visitedTotal: sm ? sm.uniqueVisitedCount : 0,
               unloadsTotal: sm ? sm.totalUnloads : 0,
               aiSummary: am ? am.combinedMs.toFixed(2) + 'ms' : 'N/A',
+              missionMs: mm ? mm.stepMs.toFixed(2) + 'ms' : 'N/A',
+              credits: mm ? mm.credits : 0,
+              completedCount: mm ? mm.rewardCount : 0,
+              wasmMb,
               finite,
               heapMb: memoryMb
             };
@@ -304,38 +341,63 @@ async function main() {
         returnByValue: true,
       });
 
+      if (evalRes.exceptionDetails) {
+        throw new Error(`Sample eval error at ${elapsed}s: ${evalRes.exceptionDetails.exception?.description ?? evalRes.exceptionDetails.text}`);
+      }
       const s = evalRes.result.value;
-      if (!s.finite) throw new Error(`Non-finite simulation coordinates at ${elapsed}s`);
+      if (!s || !s.finite) throw new Error(`Invalid or non-finite simulation state at ${elapsed}s: ${JSON.stringify(s)}`);
       samples.push({ elapsed, ...s });
       console.log(
-        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(3)} | ${String(s.fpsAvg).padStart(3)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(4)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(5)} | ${String(s.mode).padStart(10)} | ${String(s.chunkLabel).padStart(5)} | ${String(s.acSummary).padStart(11)} | ${String(s.streamMs).padStart(6)} | ${s.aiSummary}`
+        `${String(elapsed).padStart(8)} | ${String(s.fpsInstant).padStart(3)} | ${String(s.fpsAvg).padStart(3)} | ${String(s.frameTime).padStart(10)} | ${String(s.physStep).padStart(4)} | ${String(s.bodies).padStart(11)} | ${String(s.heapMb).padStart(5)} | ${String(s.wasmMb).padStart(5)} | ${String(s.chunkLabel).padStart(5)} | ${String(s.acSummary).padStart(11)} | ${String(s.streamMs).padStart(6)} | ${String(s.aiSummary).padStart(6)} | ${String(s.missionMs).padStart(6)} | ${String(s.credits).padStart(4)}`
       );
     }
 
-    await client.send("Runtime.evaluate", {
+    await client.send("HeapProfiler.collectGarbage");
+    const leakCheckRes = await client.send("Runtime.evaluate", {
       expression: `
-        if (window.__simInterval) clearInterval(window.__simInterval);
-        for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
-          window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
-        }
-        if (window.__game) window.__game.cleanup();
+        (() => {
+          if (window.__simInterval) clearInterval(window.__simInterval);
+          for (const code of ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'Space', 'KeyF', 'KeyR']) {
+            window.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+          }
+          const settledGcHeap = performance.memory ? performance.memory.usedJSHeapSize / 1048576 : null;
+          const g = window.__game;
+          const listenersDuringRun = g?.missions?.events?.listenerCount ?? -1;
+          const initialListeners = window.__missionInitialListeners ?? -1;
+          if (g) g.cleanup();
+          const listenersAfterDispose = g?.missions?.events?.listenerCount ?? -1;
+          return { initialListeners, listenersDuringRun, listenersAfterDispose, settledGcHeap };
+        })()
       `,
+      returnByValue: true,
     });
+    const leakStats = leakCheckRes.result.value;
 
     client.close();
-    console.log("---------------------------------------------------------------------------------------------------");
+    console.log("--------------------------------------------------------------------------------------------------------------------------------------");
     console.log("Sustained test completed successfully!");
+
+    if (leakStats.listenersDuringRun !== leakStats.initialListeners || leakStats.listenersAfterDispose !== 0) {
+      throw new Error(`Mission event listener leak detected: ${JSON.stringify(leakStats)}`);
+    }
 
     const validHeaps = samples.map((s) => parseFloat(s.heapMb)).filter((h) => !isNaN(h));
     if (validHeaps.length >= 2) {
       const initialHeap = validHeaps[0];
       const finalHeap = validHeaps[validHeaps.length - 1];
-      const delta = finalHeap - initialHeap;
+      const peakHeap = Math.max(...validHeaps);
+      const gcDelta =
+        baselineGcHeap !== null && leakStats.settledGcHeap !== null
+          ? leakStats.settledGcHeap - baselineGcHeap
+          : finalHeap - initialHeap;
       console.log(
-        `Initial Heap: ${initialHeap.toFixed(1)} MB, Final Heap: ${finalHeap.toFixed(1)} MB, Delta: ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} MB`
+        `Sampled JS Heap: ${initialHeap.toFixed(1)} MB -> ${finalHeap.toFixed(1)} MB (Peak: ${peakHeap.toFixed(1)} MB)` +
+          (baselineGcHeap !== null && leakStats.settledGcHeap !== null
+            ? ` | Post-GC Live Heap: ${baselineGcHeap.toFixed(1)} MB -> ${leakStats.settledGcHeap.toFixed(1)} MB (Net Delta: ${gcDelta >= 0 ? "+" : ""}${gcDelta.toFixed(1)} MB)`
+            : "")
       );
-      if (delta > 20.0) {
-        throw new Error(`Excessive JS Heap growth detected over ${DURATION_SEC}s: ${delta.toFixed(1)} MB`);
+      if (gcDelta > 20.0 || peakHeap > 240.0) {
+        throw new Error(`Excessive JS Heap growth detected over ${DURATION_SEC}s: net=${gcDelta.toFixed(1)} MB, peak=${peakHeap.toFixed(1)} MB`);
       }
     }
 
@@ -347,8 +409,11 @@ async function main() {
     if (lastSample && (lastSample.visitedTotal < 3 || lastSample.unloadsTotal < 1 || lastSample.loadedTotal > 16)) {
       throw new Error(`Streaming invariants failed in sustained test: ${JSON.stringify(lastSample)}`);
     }
+    if (lastSample && (lastSample.completedCount < 1 || lastSample.credits < 200)) {
+      throw new Error(`Mission progression invariants failed in sustained test: ${JSON.stringify(lastSample)}`);
+    }
     console.log(
-      `Open-world sustained summary: visited=${lastSample?.visitedTotal ?? 0}/24 blocks, unloads=${lastSample?.unloadsTotal ?? 0}, resident=${lastSample?.loadedTotal ?? 0}`
+      `Open-world sustained summary: visited=${lastSample?.visitedTotal ?? 0}/24 blocks, unloads=${lastSample?.unloadsTotal ?? 0}, resident=${lastSample?.loadedTotal ?? 0}, missionsCompleted=${lastSample?.completedCount ?? 0}, credits=${lastSample?.credits ?? 0} CR, wasm=${lastSample?.wasmMb ?? "N/A"} MB`
     );
   } finally {
     try {

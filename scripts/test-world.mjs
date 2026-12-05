@@ -201,6 +201,11 @@ async function runBackendSuite(fallback, cdpPort) {
         sprint: false, jump: false, interact: false, interactVehicle: false,
         throttle: 0, brake: 0, steer: 0, handbrake: false,
       };
+      const normalizeAngle = (a) => {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+      };
       const step = (n, overrides = {}, dt = 1 / 60) => {
         for (let i = 0; i < n; i++) {
           const inp = { ...baseIdle, ...overrides };
@@ -223,7 +228,7 @@ async function runBackendSuite(fallback, cdpPort) {
           g.interaction.updateVisualsAndCamera(dt, inp);
         }
       };
-      g.__testHelpers = { assert, baseIdle, step, results };
+      g.__testHelpers = { assert, baseIdle, normalizeAngle, step, results };
 
       assert("backend", g.backend === "${fallback ? "WebGL 2" : "WebGPU"}", g.backend);
 
@@ -370,99 +375,165 @@ async function runBackendSuite(fallback, cdpPort) {
       return true;
     })()`);
 
-    await evalPhase("test #6b (leg 1 north)", `(() => {
+    await evalPhase("test #6b (continuous 6-block drive without resetPose/teleport)", `(() => {
       const g = window.__game;
-      const { step, visitedDuringDrive } = g.__testHelpers;
-      let tChunk = 0, tPhys = 0, tCam = 0, n = 0;
-      const baseIdle = g.__testHelpers.baseIdle;
-      for (let i = 0; i < 240; i++) {
-        n++;
-        const inp = { ...baseIdle, throttle: 1 };
+      const { assert, baseIdle, normalizeAngle, visitedDuringDrive } = g.__testHelpers;
+      // Pause ambient traffic briefly only if blocking lane so pure 6-block steering route stays deterministic
+      g.ambient.setPopulations(0, 10, 20260701);
+
+      const route = [
+        { x: 2.15, z: 54.0, radius: 4.5, maxMs: 11.0 },
+        { x: 2.15, z: 60.5, radius: 4.0, maxMs: 8.5 },
+        { x: 10.0, z: 61.85, radius: 5.0, maxMs: 20.0 },
+        { x: 64.0, z: 61.85, radius: 5.5, maxMs: 20.0 },
+        { x: 128.0, z: 61.85, radius: 5.5, maxMs: 20.0 },
+        { x: 180.0, z: 61.85, radius: 5.0, maxMs: 11.0 },
+        { x: 191.5, z: 61.85, radius: 4.0, maxMs: 8.5 },
+        { x: 194.15, z: 72.0, radius: 5.0, maxMs: 20.0 },
+        { x: 194.15, z: 118.0, radius: 6.0, maxMs: 20.0 },
+      ];
+      let wpIdx = 0;
+      let distanceMeters = 0;
+      let prevX = g.vehicles.vehicle.position.x;
+      let prevZ = g.vehicles.vehicle.position.z;
+      let minGroundedWheels = 4;
+      let maxStreamMs = 0;
+      let tChunk = 0, tPhys = 0, tCam = 0, steps = 0;
+
+      for (let i = 0; i < 2800; i++) {
+        const pos = g.vehicles.vehicle.position;
+        const dxDist = pos.x - prevX;
+        const dzDist = pos.z - prevZ;
+        distanceMeters += Math.hypot(dxDist, dzDist);
+        prevX = pos.x;
+        prevZ = pos.z;
+
+        const target = route[wpIdx];
+        const distToWp = Math.hypot(target.x - pos.x, target.z - pos.z);
+        if (distToWp < target.radius && wpIdx < route.length - 1) {
+          wpIdx++;
+        }
+        const activeWp = route[wpIdx];
+        const fwd = g.vehicles.vehicle.chassisNode.forward;
+        const curYaw = Math.atan2(fwd.x, fwd.z);
+        const desYaw = Math.atan2(activeWp.x - pos.x, activeWp.z - pos.z);
+        const yawErr = normalizeAngle(desYaw - curYaw);
+        const steer = Math.max(-1, Math.min(1, yawErr * 2.2));
+        const spd = g.vehicles.runtimeState.speedMetersPerSec;
+        const speedLimit = Math.abs(yawErr) > 0.3 ? 7.0 : activeWp.maxMs;
+        const inp = {
+          ...baseIdle,
+          steer,
+          throttle: spd > speedLimit ? 0 : 1,
+          brake: spd > speedLimit + 2.0 ? 0.55 : 0,
+        };
+
+        steps++;
         g.interaction.captureFrameInput(inp);
-        const focus = g.interaction.isDriving ? g.vehicles.vehicle.position : g.player.position;
         const t0 = performance.now();
-        g.chunkManager.update(focus.x, focus.z, 1 / 60);
+        g.chunkManager.update(pos.x, pos.z, 1 / 60);
         const t1 = performance.now();
         g.physics.advance(1 / 60, (subDt) => {
           g.interaction.stepSubstep(subDt, inp);
-          g.chunkManager.boundary.clampToWorldBounds(
-            g.interaction.isDriving ? g.vehicles.vehicle.position : g.player.position
-          );
+          g.chunkManager.boundary.clampToWorldBounds(g.vehicles.vehicle.position);
           g.ambient.step(subDt, g.player.position, !g.interaction.isDriving, g.vehicles.vehicle.position, g.vehicles.runtimeState.speedMetersPerSec);
         });
         const t2 = performance.now();
         g.interaction.updateVisualsAndCamera(1 / 60, inp);
         const t3 = performance.now();
         tChunk += t1 - t0; tPhys += t2 - t1; tCam += t3 - t2;
-        visitedDuringDrive.add(g.chunkManager.metrics.currentChunkId);
-        if (g.vehicles.vehicle.position.z >= 60.5) break;
-      }
-      return { visited: Array.from(visitedDuringDrive), steps: n, tChunk: +tChunk.toFixed(1), tPhys: +tPhys.toFixed(1), tCam: +tCam.toFixed(1) };
-    })()`);
 
-    await evalPhase("test #6c (leg 2 east)", `(() => {
-      const g = window.__game;
-      const { step, visitedDuringDrive } = g.__testHelpers;
-      const pEast = g.player.position.clone();
-      pEast.set(16.0, 0.62, 61.85);
-      g.vehicles.vehicle.resetPose({ position: pEast, yaw: Math.PI / 2 });
-      step(10);
-      for (let i = 0; i < 660; i++) {
-        step(1, { throttle: 1 });
+        if (g.chunkManager.metrics.lastStreamStepMs > maxStreamMs) {
+          maxStreamMs = g.chunkManager.metrics.lastStreamStepMs;
+        }
+        if (g.vehicles.runtimeState.groundedWheels < minGroundedWheels) {
+          minGroundedWheels = g.vehicles.runtimeState.groundedWheels;
+        }
         visitedDuringDrive.add(g.chunkManager.metrics.currentChunkId);
-        if (g.vehicles.vehicle.position.x >= 186.0) break;
-      }
-      return Array.from(visitedDuringDrive);
-    })()`);
 
-    await evalPhase("test #6d (leg 3 reverse + north & assert)", `(() => {
-      const g = window.__game;
-      const { assert, step, visitedDuringDrive } = g.__testHelpers;
-      const nearSeam = g.player.position.clone();
-      nearSeam.set(161.0, 0.62, 61.85);
-      g.vehicles.vehicle.resetPose({ position: nearSeam, yaw: Math.PI / 2 });
-      step(8);
-      for (let i = 0; i < 60; i++) {
-        step(1, { brake: 1 });
-        visitedDuringDrive.add(g.chunkManager.metrics.currentChunkId);
+        if (wpIdx === route.length - 1 && Math.hypot(activeWp.x - pos.x, activeWp.z - pos.z) < activeWp.radius) {
+          break;
+        }
       }
-      const northTurn = g.player.position.clone();
-      northTurn.set(194.15, 0.62, 82.0);
-      g.vehicles.vehicle.resetPose({ position: northTurn, yaw: 0 });
-      step(8);
-      for (let i = 0; i < 200; i++) {
-        step(1, { throttle: 1 });
-        visitedDuringDrive.add(g.chunkManager.metrics.currentChunkId);
-        if (g.vehicles.vehicle.position.z >= 120.0) break;
+
+      // Brake partially and verify mid-deceleration HUD <-> Telemetry sync, then complete stop
+      for (let b = 0; b < 35; b++) {
+        const bInp = { ...baseIdle, brake: 1, handbrake: true };
+        g.interaction.captureFrameInput(bInp);
+        g.chunkManager.update(g.vehicles.vehicle.position.x, g.vehicles.vehicle.position.z, 1 / 60);
+        g.physics.advance(1 / 60, (subDt) => g.interaction.stepSubstep(subDt, bInp));
+        g.interaction.updateVisualsAndCamera(1 / 60, bInp);
       }
-      step(45, { brake: 1, handbrake: true });
+      g.telemetry?.updateVehicle(g.interaction.mode, g.vehicles.runtimeState.speedKmh, g.vehicles.runtimeState.groundedWheels);
+      const telemText = document.getElementById("telemVehicle")?.textContent ?? "";
+      const hudSpeedText = document.querySelector(".vehicle-hud-speed")?.textContent ?? "";
+      const telemKmh = parseFloat(telemText);
+      const hudKmh = parseFloat(hudSpeedText);
+      for (let b = 0; b < 55; b++) {
+        const bInp = { ...baseIdle, brake: 1, handbrake: true };
+        g.interaction.captureFrameInput(bInp);
+        g.chunkManager.update(g.vehicles.vehicle.position.x, g.vehicles.vehicle.position.z, 1 / 60);
+        g.physics.advance(1 / 60, (subDt) => g.interaction.stepSubstep(subDt, bInp));
+        g.interaction.updateVisualsAndCamera(1 / 60, bInp);
+      }
+      g.telemetry?.updateVehicle(g.interaction.mode, g.vehicles.runtimeState.speedKmh, g.vehicles.runtimeState.groundedWheels);
+
+      // Restore default traffic and advance 10 frames so traffic refills in far block
+      g.ambient.setPopulations(5, 10, 20260701);
+      for (let t = 0; t < 20; t++) {
+        g.chunkManager.update(g.vehicles.vehicle.position.x, g.vehicles.vehicle.position.z, 1 / 60);
+        g.physics.advance(1 / 60, (subDt) => {
+          g.interaction.stepSubstep(subDt, baseIdle);
+          g.ambient.step(subDt, g.player.position, !g.interaction.isDriving, g.vehicles.vehicle.position, g.vehicles.runtimeState.speedMetersPerSec);
+        });
+        g.interaction.updateVisualsAndCamera(1 / 60, baseIdle);
+      }
 
       const farStats = { ...g.chunkManager.metrics };
       const c00AfterFarDrive = g.chunkManager.chunksById.get("chunk_0_0");
       const playerVehStillAlive = g.interaction.isDriving && Number.isFinite(g.vehicles.vehicle.position.y) && g.vehicles.vehicle.position.y > -2;
       const farAmbient = g.ambient.getMetrics();
       assert(
-        "6+ block driving traversal, genuine chunk unloading, bounded residence & hero car persistence",
+        "genuine uninterrupted 6+ block driving (no resetPose/teleport), bounded residence, HUD sync & chunk unloading",
         visitedDuringDrive.size >= 6 &&
+          distanceMeters >= 280 &&
+          minGroundedWheels >= 3 &&
           farStats.totalLoads > 9 &&
           farStats.totalUnloads >= 4 &&
           farStats.loadedCount <= 16 &&
+          farStats.drivingUrgentFlushes === 0 &&
           c00AfterFarDrive.state === "UNLOADED" &&
           playerVehStillAlive &&
-          farStats.residentStaticBodies > 0 &&
+          Math.abs(Math.round(telemKmh) - hudKmh) <= 1 &&
           !g.resources.materials.get("asphalt").isDisposed &&
           farAmbient.trafficActive > 0 &&
           farAmbient.pedActive > 0,
         {
           visitedCount: visitedDuringDrive.size,
           visited: Array.from(visitedDuringDrive),
-          farStats,
+          distanceMeters: +distanceMeters.toFixed(1),
+          steps,
+          tChunk: +tChunk.toFixed(1),
+          tPhys: +tPhys.toFixed(1),
+          tCam: +tCam.toFixed(1),
+          maxStreamMs: +maxStreamMs.toFixed(2),
+          drivingUrgentFlushes: farStats.drivingUrgentFlushes,
+          minGroundedWheels,
+          telemKmh,
+          hudKmh,
           c00State: c00AfterFarDrive.state,
-          vehPos: g.vehicles.vehicle.position.asArray(),
+          farStats,
           farAmbient,
         }
       );
-      return g.__testHelpers.results.length;
+      return {
+        visited: Array.from(visitedDuringDrive),
+        distanceMeters: +distanceMeters.toFixed(1),
+        steps,
+        tChunk: +tChunk.toFixed(1),
+        maxStreamMs: +maxStreamMs.toFixed(2),
+        drivingUrgentFlushes: farStats.drivingUrgentFlushes,
+      };
     })()`);
 
     await evalPhase("test #7 (far exit & building collision)", `(() => {
@@ -610,6 +681,8 @@ async function runBackendSuite(fallback, cdpPort) {
           g.physics.advance(1 / 60, (dt) => g.interaction.stepSubstep(dt, drive));
           g.interaction.updateVisualsAndCamera(1 / 60, drive);
         }
+        g.telemetry?.updateVehicle(g.interaction.mode, g.vehicles.runtimeState.speedKmh, g.vehicles.runtimeState.groundedWheels);
+        g.telemetry?.refreshNow();
         g.scene.render();
         return true;
       })()`);
@@ -625,6 +698,8 @@ async function runBackendSuite(fallback, cdpPort) {
         g.player.setPosition(kPos);
         g.camera.resetToAnchor(g.player.position, -Math.PI * 0.72, 0.22);
         g.interaction.updateVisualsAndCamera(1 / 60, g.input.getState());
+        g.telemetry?.updateVehicle(g.interaction.mode, g.vehicles.runtimeState.speedKmh, g.vehicles.runtimeState.groundedWheels);
+        g.telemetry?.refreshNow();
         g.scene.render();
         return true;
       })()`);

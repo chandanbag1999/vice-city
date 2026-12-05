@@ -17,6 +17,7 @@ export class WorldChunk {
   lastTouchedMs = 0;
 
   buildCursor = 0;
+  priorityTier = 1;
   hasPhysicsReady = false;
   hasRenderReady = false;
   navRegistered = false;

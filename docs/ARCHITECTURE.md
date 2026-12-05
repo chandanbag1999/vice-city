@@ -304,7 +304,7 @@ graph TD
 
 WebGPU and WebGL GPU buffers must be explicitly released:
 
-1. **Asset Disposal:** When a chunk is unloaded, chunk-owned nodes dispose mesh geometry ONLY while shared `MaterialLibrary` shaders and cached GLB `AssetContainer`s remain alive on `ChunkResourceRegistry`:
+1. **Asset Disposal:** When a chunk is unloaded, chunk-owned nodes dispose mesh geometry ONLY while shared `MaterialLibrary` shaders and cached GLB `AssetContainer`s remain alive on `ChunkResourceRegistry`. Under WebGPU, `ChunkManager` also invokes `WebGPUCacheBindGroups.ResetCache()` every 10 chunk unloads (and on disposal) so Babylon's static bind-group cache does not retain dead chunk UBO trie nodes indefinitely:
    ```typescript
    root.dispose(false, false); // Dispose chunk geometry while preserving shared materials
    ```
@@ -354,3 +354,5 @@ The engine incorporates a non-intrusive runtime telemetry collector (`src/ui/Tel
 - **`performance.memory?.usedJSHeapSize`**: Active JS heap footprint (Chromium only; never presented as GPU/WASM memory).
 - **Draw Calls**: Reported only if exposed by the active engine (`N/A` on WebGPU/current Babylon Engine).
 - **Physics Debug Inspector (`src/physics/PhysicsDebug.ts`)**: Optional `F4` toggle for `PhysicsViewer` collider shapes and player capsule wireframe (`OFF` by default).
+- **WASM Heap & Synchronized Speedometer (`src/ui/Telemetry.ts` + `src/ui/VehicleHUD.ts`)**: Exposes `PhysicsManager.getWasmHeapBytes()` alongside Chromium `usedJSHeapSize` and scene geometry estimates (retaining `[UNVERIFIED]` for the OS multi-process `< 900 MB` budget), while pushing immediate DOM speed updates from shared `vehicles.runtimeState.speedKmh` without lagging intervals.
+- **Mission & Interaction Runtime (`src/missions/`, `src/interactions/`, `src/progression/`, `src/navigation/ObjectiveNavigation.ts`, `src/ui/`)**: Fixed-60-Hz simulation-stepped mission FSM (`stepMissionsSubstep`), anti-tunneling swept XZ `CheckpointTrigger` checks, non-loading 24-block road-lattice BFS routing, persistent `localStorage` progression (`vice_city_progression_v1`), pre-cached Canvas 2D `Minimap`, `ObjectiveCompass`, `MissionHUD`, blocking `DialoguePanel` with input freeze, mobile `ACT` prompt, and optional `F8` `MissionDebug`.

@@ -108,11 +108,26 @@ Vice-City/
 │   │   ├── InputTypes.ts      # Normalized InputState contract
 │   │   ├── KeyboardMouseInput.ts # WASD, Shift, Space, F, pointer lock & blur protection
 │   │   └── TouchInput.ts      # Mode-aware multi-touch joystick & driving action buttons
-│   ├── navigation/            # Road and sidewalk navigation graphs
+│   ├── interactions/          # Swept XZ mission triggers, NPC contacts & chunk-synced markers
+│   │   ├── CheckpointTrigger.ts # Anti-tunneling segment-to-circle XZ swept overlap test
+│   │   ├── InteractionManager.ts# Contact, pickup & delivery prompt arbiter (`[E]` / `ACT`)
+│   │   ├── InteractionTypes.ts  # Candidate, target & spatial zone interaction schemas
+│   │   ├── MissionContact.ts    # Stylized original NPC giver mesh + proximity ring visual
+│   │   └── MissionMarkerVisual.ts# Chunk-aware glowing waypoint beacon & pickup crate visual
+│   ├── missions/              # Event-driven mission engine & playable Phase 8 scenarios
+│   │   ├── definitions/         # CoastalDelivery, AgainstTheClock, NeighborhoodContact
+│   │   ├── MissionEvents.ts     # Typed MissionEventEmitter with recursion guard & clear()
+│   │   ├── MissionManager.ts    # Active mission FSM, simulation timer & chunk unload survival
+│   │   ├── MissionRegistry.ts   # Original mission & contact definition registry
+│   │   └── MissionTypes.ts      # Discriminated union objectives & runtime metrics schemas
+│   ├── navigation/            # Road, sidewalk & world-lattice objective routing
 │   │   ├── NavigationTypes.ts # Directed waypoint, curve, intersection & crosswalk schemas
+│   │   ├── ObjectiveNavigation.ts# Unloaded-chunk-safe BFS avenue router & compass bearing
 │   │   ├── RoadGraph.ts       # Right-hand road traversal queries, smooth Bezier paths & RNG
 │   │   ├── RoadGraphBuilder.ts# District road topology + graph validation against hazards
 │   │   └── SidewalkGraph.ts   # Connected sidewalk loops, crosswalks & obstacle footprint table
+│   ├── progression/           # Versioned credit balance & mission completion persistence
+│   │   └── ProgressionState.ts  # `vice_city_progression_v1` `localStorage` store & reward cap
 │   ├── pedestrians/           # Pooled procedural ambient pedestrian simulation
 │   │   ├── PedestrianAgent.ts # Sidewalk wander, crosswalk yield/cross & avoidance steering
 │   │   ├── PedestrianConfig.ts# Curbs, avoidance radii, speed & pool capacity constants
@@ -150,10 +165,15 @@ Vice-City/
 │   │   └── TrafficVehiclePool.ts # 12-slot pre-allocated sedan pool with ANIMATED Havok bodies
 │   ├── ui/                    # UI & diagnostic telemetry
 │   │   ├── AmbientDebug.ts    # Optional F6 navigation debug overlay (dynamically updates on stream)
-│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, streaming, LOD, AI, heap)
-│   │   ├── VehicleHUD.ts      # Speedometer (km/h), gear, grounded wheels & entry/exit prompts
-│   │   ├── VirtualJoystick.ts # Responsive floating thumbstick & mode-aware driving overlay
-│   │   └── WorldDebug.ts      # Optional F7 spatial chunk borders & streaming state inspector
+│   │   ├── DialoguePanel.ts   # Blocking mission briefing card (`Accept` / `Decline`)
+│   │   ├── Minimap.ts         # Pre-cached `144×144` Canvas 2D road map, zoom & objective route
+│   │   ├── MissionDebug.ts    # Optional F8 mission telemetry, state & quick-restart inspector
+│   │   ├── MissionHUD.ts      # Active objective, step progress, timer, credits & Dev UI toggle
+│   │   ├── ObjectiveCompass.ts# Viewport-top bearing chevron, target label & meter distance
+│   │   ├── Telemetry.ts       # Live performance HUD (FPS, mode, streaming, LOD, AI, WASM & JS heap)
+│   │   ├── VehicleHUD.ts      # Synchronized speedometer (`km/h`), gear, grounded wheels & prompts
+│   │   ├── VirtualJoystick.ts # Responsive floating thumbstick, `ACT` & driving overlay
+│   │   └── WorldDebug.ts      # Optional `World Debug: OFF/ON (F7)` chunk border inspector
 │   ├── vehicles/              # Raycast suspension passenger vehicle subsystem
 │   │   ├── RaycastSuspension.ts # 4-wheel raycast spring-damper solver (-14 m/s² calibrated)
 │   │   ├── VehicleConfig.ts   # Tuned chassis mass, Havok unit-mass inertia, tire & suspension tuning
@@ -203,7 +223,7 @@ Vice-City/
 ## 6. Development Workflow & Gameplay Controls
 
 > [!NOTE]
-> **Phase 7: Spatial World Streaming & LOD Management `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and 600s soak verified; Blender DCC, KTX2/Meshopt, and physical mobile device testing `[UNVERIFIED]`). Default startup loads a `6 × 4` (`384m × 256m`) streamed coastal city (`?world=district` preserves the Phase 2–6 single-block test fixture) with radius-1 active chunks (`<= 9`), bounded outer cache (`<= 6` -> `<= 15` resident), 3-tier LOD (`LOD 0/1/2`) decoupled from Havok static colliders, coastal `DistanceFog`, shared `@babylonjs/loaders@9.35.0` GLB props (`coastal_kiosk.glb`), dynamic cross-chunk navigation, and `F7` streaming debug visualization.
+> **Phase 8: Missions, Interactions & Game Objectives `[VERIFIED - DESKTOP]`** (Desktop WebGPU/WebGL 2, `762x428` & `1280x720`, and 600s soak verified; `< 900 MB` total process budget, Blender DCC, KTX2/Meshopt, and physical mobile device testing `[UNVERIFIED]`). Adds event-driven mission progression (`MissionManager`, swept `CheckpointTrigger`, non-loading road-lattice `ObjectiveNavigation`, `ProgressionState` with `vice_city_progression_v1`), interactive HUD/Minimap/Compass/Dialogue UI, mobile `ACT` control, `F8` mission debugger, and three playable missions (**Coastal Delivery**, **Against the Clock**, and **Neighborhood Contact**) across the `6 × 4` streamed city.
 
 ### Gameplay Controls:
 - **Desktop (Keyboard & Mouse):**
@@ -212,10 +232,11 @@ Vice-City/
   - **Driving:** `W / S` or `Up / Down` throttle / brake / reverse, `A / D` or `Left / Right` steer, `Space` handbrake, `F` exit vehicle (when speed ≤ 2.5 m/s), `R` reset overturned/stuck vehicle
   - **F4 (or Debug Panel):** Toggle Havok colliders, player capsule, vehicle suspension rays, contact markers, and center-of-mass inspector (`OFF` by default)
   - **F6 (or Debug Panel):** Toggle navigation debug overlay (`OFF` by default; refreshes dynamically across streamed chunks)
-  - **F7 (or Debug Panel):** Toggle spatial chunk boundaries & streaming metrics overlay (`OFF` by default)
+  - **Missions & UI Hotkeys:** `E` (or mobile `ACT`) talk to mission contact / deliver cargo, `Enter / E` accept dialogue, `Esc / X` decline dialogue, `K` quick-retry failed mission, `H` toggle Dev Telemetry & Debug panels, `F8` toggle Mission Debug inspector (`OFF` by default)
+  - **F7 (or Debug Panel):** `World Debug: OFF/ON (F7)` spatial chunk boundaries & streaming inspector (`OFF` by default)
   - **Mouse / Esc:** Spherical orbit camera look / release pointer lock
 - **Mobile Touch (Touchscreen Devices):**
-  - **On Foot:** Floating bottom-left thumbstick, right-half swipe camera orbit, `RUN`, `JUMP`, and contextual `DRIVE` button
+  - **On Foot:** Floating bottom-left thumbstick, right-half swipe camera orbit, `RUN`, `JUMP`, and contextual `ACT` / `DRIVE` buttons
   - **Driving:** Bottom-left `LEFT` / `RIGHT` steer buttons, bottom-right `GAS`, `BRAKE`, `HBK`, and `EXIT` buttons, plus right-half swipe look
 - **Gamepad (Controllers):**
   - **On Foot:** Left stick move, Right stick camera orbit, `A` jump, `RT` / `L3` sprint, `Y` enter vehicle
@@ -257,7 +278,10 @@ pnpm run test:pedestrians
 # Run automated spatial world streaming, 3-LOD, fog & GLB suite (WebGPU & WebGL 2 + benchmarks)
 pnpm run test:world
 
-# Run sustained driving, open-world streaming & ambient AI profiling test (default 60s; supports SUSTAINED_SECONDS=600)
+# Run automated mission playthroughs, progression, HUD, minimap & 5-config benchmark suite
+pnpm run test:missions
+
+# Run sustained driving, open-world streaming, AI & mission profiling test (default 60s; supports SUSTAINED_SECONDS=600)
 pnpm run test:sustained
 ```
 

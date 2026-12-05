@@ -1,0 +1,75 @@
+import { MissionContactDefinition, MissionDefinition } from "../MissionTypes";
+
+export const CONTACT_TESS: MissionContactDefinition = {
+  id: "contact_tess",
+  name: "Tess — Circuit Marshal",
+  role: "Street Rally Coordinator",
+  chunkId: "chunk_0_0",
+  position: { x: 7.2, y: 0.18, z: -11.5 },
+  yaw: -Math.PI * 0.5,
+  interactionRadius: 2.8,
+  shirtColorHex: "#f59e0b",
+  greeting: "Boulevard circuit timing gates are live.",
+};
+
+export const MISSION_AGAINST_THE_CLOCK: MissionDefinition = {
+  id: "mission_against_the_clock",
+  title: "Against the Clock",
+  description: "Line up in your car at the Coastal Start Gate and clear all three avenue checkpoints within 75 seconds.",
+  districtLabel: "Coastal Promenade -> Eastgate Boulevard",
+  contactId: CONTACT_TESS.id,
+  contactName: CONTACT_TESS.name,
+  introDialogue:
+    "Clock doesn't tick until you roll through the Start Gate up north in your coupe. From there, take the Midtown intersection east through three ordered gates to Eastgate Quarter before 75 seconds run out.",
+  completionDialogue: "Clean driving—missed nothing on the telemetry loop. Earned your payout.",
+  rewardCredits: 400,
+  timeLimitSeconds: 75,
+  objectives: [
+    {
+      kind: "enter_vehicle",
+      id: "atc_enter_vehicle",
+      instruction: "Enter your vehicle for the timed run",
+      locationLabel: "Coastal Vehicle",
+    },
+    {
+      kind: "reach_location",
+      id: "atc_start_gate",
+      instruction: "Drive through the Start Gate on North Avenue",
+      locationLabel: "Coastal Start Gate",
+      position: { x: 2.15, y: 0.0, z: 12.0 },
+      radius: 4.5,
+      vehicleRule: "in_vehicle",
+      startsTimer: true,
+    },
+    {
+      kind: "drive_checkpoint",
+      id: "atc_cp_1",
+      instruction: "Pass Checkpoint 1/3 at Midtown Turn",
+      locationLabel: "Midtown North Approach",
+      position: { x: 2.15, y: 0.0, z: 52.0 },
+      radius: 5.5,
+      checkpointIndex: 1,
+      checkpointTotal: 3,
+    },
+    {
+      kind: "drive_checkpoint",
+      id: "atc_cp_2",
+      instruction: "Pass Checkpoint 2/3 heading East on Downtown Ave",
+      locationLabel: "Downtown Crossing",
+      position: { x: 64.0, y: 0.0, z: 61.85 },
+      radius: 5.5,
+      checkpointIndex: 2,
+      checkpointTotal: 3,
+    },
+    {
+      kind: "drive_checkpoint",
+      id: "atc_cp_3",
+      instruction: "Clear Finish Checkpoint 3/3 at Eastgate Quarter",
+      locationLabel: "Eastgate Finish Line",
+      position: { x: 186.0, y: 0.0, z: 61.85 },
+      radius: 6.0,
+      checkpointIndex: 3,
+      checkpointTotal: 3,
+    },
+  ],
+};
